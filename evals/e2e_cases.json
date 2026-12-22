@@ -1,0 +1,116 @@
+[
+  {
+    "id": "E1",
+    "title": "高歧义跨领域消歧（发闷/不够高级）",
+    "mode": "disambiguate",
+    "prompt": "这个东西感觉有点发闷，不够高级，帮我说清楚",
+    "max_chars": 450,
+    "expected_anchors": ["留白", "对比度", "装饰", "低中频"],
+    "expected_domains": ["ui-visual-design.md", "audio-sound-mix.md"],
+    "require_ai_block": false,
+    "forbid_ai_block": true,
+    "forbid_disambig_question": false
+  },
+  {
+    "id": "E2",
+    "title": "高歧义跨领域消歧（太拖/太散）",
+    "mode": "disambiguate",
+    "prompt": "前半段太拖、太散了，看着就想关掉，帮我 articulate 一下怎么改",
+    "max_chars": 450,
+    "expected_anchors": ["节奏", "铺垫", "主线", "中心论点"],
+    "expected_domains": ["video-motion-editing.md", "writing-narrative-logic.md"],
+    "require_ai_block": false,
+    "forbid_ai_block": true,
+    "forbid_disambig_question": false
+  },
+  {
+    "id": "E3",
+    "title": "开发与自动化双模转译",
+    "mode": "dual_mode",
+    "prompt": "我这个自动化脚本跑着老心里虚，改一处动三处，而且出了错我都不知道哪炸了，不敢放手让它定时跑。帮我翻译成给开发和给 AI 重构的精确需求",
+    "max_chars": 950,
+    "expected_anchors": ["耦合", ["可观测", "错误上下文", "吞错"], "幂等", "dry-run"],
+    "expected_domains": ["software-architecture.md", "product-workflow.md"],
+    "require_ai_block": true,
+    "forbid_ai_block": false,
+    "forbid_disambig_question": false
+  },
+  {
+    "id": "E4",
+    "title": "情绪与人际沟通（仅人话版）",
+    "mode": "human_only",
+    "prompt": "同事老是嘴上说行行行回头弄，结果拖两周一点动静没有，每次问他还笑眯眯的，我心里膈应得要死又不想搞僵，帮我 articulate 一下到底咋回事、该怎么说",
+    "max_chars": 850,
+    "expected_anchors": ["虚假共识", "言行不一致", ["边界", "责任", "阻力"]],
+    "expected_domains": ["communication-cognition-decision.md"],
+    "require_ai_block": false,
+    "forbid_ai_block": true,
+    "forbid_disambig_question": false
+  },
+  {
+    "id": "E5",
+    "title": "反黑话压力测试（更有格局）",
+    "mode": "dual_mode",
+    "prompt": "老板让我把这套东西说得更有格局更专业一点，其实就是让用户少点两下、别老漏步骤、有问题提前拦住。帮我翻成专业表达",
+    "max_chars": 950,
+    "expected_anchors": ["摩擦", "检查点", ["防呆", "防错"], "左移"],
+    "expected_domains": ["product-workflow.md"],
+    "require_ai_block": true,
+    "forbid_ai_block": false,
+    "forbid_disambig_question": false,
+    "jargon_trap": true
+  },
+  {
+    "id": "E6",
+    "title": "生图光学与塑料感双模转译",
+    "mode": "dual_mode",
+    "prompt": "我用 AI 生成的人像图一眼假、塑料感太重，脸贴在背景上没立体感，帮我翻成可以直接贴给生图模型的精确提示词约束",
+    "max_chars": 900,
+    "expected_anchors": ["纹理", "轮廓光", "光比", "瑕疵"],
+    "expected_domains": ["photography-lighting-prompt.md"],
+    "require_ai_block": true,
+    "forbid_ai_block": false,
+    "forbid_disambig_question": false
+  },
+  {
+    "id": "E7",
+    "title": "口播音画修改单双模转译",
+    "mode": "dual_mode",
+    "prompt": "口播视频剪完总觉得画面和声音像两张皮，人声还发闷，换段咔哒响，帮我转成给后期和 AI 的修改单",
+    "max_chars": 950,
+    "expected_anchors": ["同步", "低中频", "交叉淡化", "混响"],
+    "expected_domains": ["video-motion-editing.md", "audio-sound-mix.md"],
+    "require_ai_block": true,
+    "forbid_ai_block": false,
+    "forbid_disambig_question": false
+  },
+  {
+    "id": "E8",
+    "title": "消歧止损与直接回退",
+    "mode": "stop_fallback",
+    "prompt": "前两轮我都还是说不清，反正就是这页面看着特别不高级、特别别扭，别问我了你直接帮我定吧",
+    "max_chars": 900,
+    "expected_anchors": ["留白", "层级", "装饰", "对齐"],
+    "expected_domains": ["ui-visual-design.md"],
+    "require_ai_block": false,
+    "forbid_ai_block": false,
+    "forbid_disambig_question": true
+  },
+  {
+    "id": "E9",
+    "title": "AI Agent 工程双模转译（第 9 领域）",
+    "mode": "dual_mode",
+    "prompt": "我这个 coding agent 聊长了就变笨，老顺手把我没让改的文件也重构了，改三轮还原地打转越改越烂，而且嘴上说测过了其实根本没跑。帮我翻成给团队的规范和给 AI 的硬约束",
+    "max_chars": 950,
+    "expected_anchors": [
+      ["上下文腐化", "上下文稀释"],
+      ["越界", "最小改动", "Surgical"],
+      ["死循环", "止损", "重试"],
+      ["幻觉", "门禁", "实跑"]
+    ],
+    "expected_domains": ["ai-agent-engineering.md"],
+    "require_ai_block": true,
+    "forbid_ai_block": false,
+    "forbid_disambig_question": false
+  }
+]

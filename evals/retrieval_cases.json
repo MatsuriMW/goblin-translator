@@ -1,0 +1,234 @@
+[
+  {
+    "id": "C01",
+    "category": "colloquial",
+    "query": "太拖",
+    "expected_domains": ["video-motion-editing.md"],
+    "cross_domain": false,
+    "negative": false
+  },
+  {
+    "id": "C02",
+    "category": "colloquial",
+    "query": "心里虚",
+    "expected_domains": ["software-architecture.md"],
+    "cross_domain": false,
+    "negative": false
+  },
+  {
+    "id": "C03",
+    "category": "colloquial",
+    "query": "不高级",
+    "expected_domains": ["ui-visual-design.md"],
+    "cross_domain": false,
+    "negative": false
+  },
+  {
+    "id": "C04",
+    "category": "colloquial",
+    "query": "看着别扭",
+    "expected_domains": [
+      "ui-visual-design.md",
+      "photography-lighting-prompt.md",
+      "communication-cognition-decision.md"
+    ],
+    "cross_domain": true,
+    "negative": false
+  },
+  {
+    "id": "C05",
+    "category": "colloquial",
+    "query": "有点发闷",
+    "expected_domains": ["ui-visual-design.md", "audio-sound-mix.md"],
+    "cross_domain": true,
+    "negative": false
+  },
+  {
+    "id": "C06",
+    "category": "colloquial",
+    "query": "听着扎耳",
+    "expected_domains": ["audio-sound-mix.md"],
+    "cross_domain": false,
+    "negative": false
+  },
+  {
+    "id": "C07",
+    "category": "colloquial",
+    "query": "老漏步骤",
+    "expected_domains": ["product-workflow.md"],
+    "cross_domain": false,
+    "negative": false
+  },
+  {
+    "id": "C08",
+    "category": "colloquial",
+    "query": "总感觉哪不对劲",
+    "expected_domains": ["writing-narrative-logic.md"],
+    "cross_domain": false,
+    "negative": false
+  },
+  {
+    "id": "C09",
+    "category": "colloquial",
+    "query": "改一处崩三处",
+    "expected_domains": ["software-architecture.md"],
+    "cross_domain": false,
+    "negative": false
+  },
+  {
+    "id": "C10",
+    "category": "colloquial",
+    "query": "一眼AI假",
+    "expected_domains": ["photography-lighting-prompt.md"],
+    "cross_domain": false,
+    "negative": false
+  },
+  {
+    "id": "C11",
+    "category": "colloquial",
+    "query": "老卡中间",
+    "expected_domains": ["product-workflow.md"],
+    "cross_domain": false,
+    "negative": false
+  },
+  {
+    "id": "C12",
+    "category": "colloquial",
+    "query": "怕对方炸毛",
+    "expected_domains": ["communication-cognition-decision.md"],
+    "cross_domain": false,
+    "negative": false
+  },
+  {
+    "id": "C13",
+    "category": "colloquial",
+    "query": "聊长了变笨",
+    "expected_domains": ["ai-agent-engineering.md"],
+    "cross_domain": false,
+    "negative": false
+  },
+  {
+    "id": "C14",
+    "category": "colloquial",
+    "query": "越改越烂",
+    "expected_domains": ["ai-agent-engineering.md"],
+    "cross_domain": false,
+    "negative": false
+  },
+  {
+    "id": "C15",
+    "category": "colloquial",
+    "query": "老顺着夸我",
+    "expected_domains": ["ai-agent-engineering.md"],
+    "cross_domain": false,
+    "negative": false
+  },
+  {
+    "id": "C16",
+    "category": "colloquial",
+    "query": "顺手全改了",
+    "expected_domains": ["ai-agent-engineering.md"],
+    "cross_domain": false,
+    "negative": false
+  },
+  {
+    "id": "X01",
+    "category": "cross_domain",
+    "query": "发闷",
+    "expected_domains": ["ui-visual-design.md", "audio-sound-mix.md"],
+    "cross_domain": true,
+    "negative": false
+  },
+  {
+    "id": "X02",
+    "category": "cross_domain",
+    "query": "太散",
+    "expected_domains": [
+      "ui-visual-design.md",
+      "writing-narrative-logic.md",
+      "photography-lighting-prompt.md"
+    ],
+    "cross_domain": true,
+    "negative": false
+  },
+  {
+    "id": "X03",
+    "category": "cross_domain",
+    "query": "塑料",
+    "expected_domains": ["audio-sound-mix.md", "photography-lighting-prompt.md"],
+    "cross_domain": true,
+    "negative": false
+  },
+  {
+    "id": "X04",
+    "category": "cross_domain",
+    "query": "发飘",
+    "expected_domains": ["audio-sound-mix.md", "video-motion-editing.md"],
+    "cross_domain": true,
+    "negative": false
+  },
+  {
+    "id": "X05",
+    "category": "cross_domain",
+    "query": "很僵",
+    "expected_domains": ["ui-visual-design.md", "photography-lighting-prompt.md"],
+    "cross_domain": true,
+    "negative": false
+  },
+  {
+    "id": "X06",
+    "category": "cross_domain",
+    "query": "两张皮",
+    "expected_domains": ["video-motion-editing.md"],
+    "cross_domain": false,
+    "negative": false
+  },
+  {
+    "id": "N01",
+    "category": "negative",
+    "query": "量子力学隧穿效应",
+    "expected_domains": [],
+    "cross_domain": false,
+    "negative": true
+  },
+  {
+    "id": "N02",
+    "category": "negative",
+    "query": "红烧肉太咸了",
+    "expected_domains": [],
+    "cross_domain": false,
+    "negative": true
+  },
+  {
+    "id": "N03",
+    "category": "negative",
+    "query": "房贷等额本息",
+    "expected_domains": [],
+    "cross_domain": false,
+    "negative": true
+  },
+  {
+    "id": "N04",
+    "category": "negative",
+    "query": "明天去超市买苹果",
+    "expected_domains": [],
+    "cross_domain": false,
+    "negative": true
+  },
+  {
+    "id": "N05",
+    "category": "negative",
+    "query": "高血压用药剂量",
+    "expected_domains": [],
+    "cross_domain": false,
+    "negative": true
+  },
+  {
+    "id": "N06",
+    "category": "negative",
+    "query": "足球越位规则",
+    "expected_domains": [],
+    "cross_domain": false,
+    "negative": true
+  }
+]

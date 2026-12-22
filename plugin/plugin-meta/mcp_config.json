@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "goblin-translator": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/bin/server.mjs",
+        "--ui-html=${PLUGIN_ROOT}/ui/app.html"
+      ]
+    }
+  }
+}

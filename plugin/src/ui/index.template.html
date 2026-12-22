@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>哥布林语翻译器</title>
+  <style>/*__INLINE_CSS__*/</style>
+</head>
+<body>
+  <div id="app" class="shell">
+    <header class="topbar">
+      <div class="title-wrap">
+        <h1 class="title">哥布林语翻译器</h1>
+        <span id="meta-count" class="meta-count">9 领域 · 12 短动词</span>
+      </div>
+      <span id="status-pill" class="status-pill" role="status" aria-live="polite" hidden></span>
+    </header>
+
+    <section class="controls" aria-label="检索与筛选">
+      <div class="search-box">
+        <svg class="search-icon" viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="7" cy="7" r="4.5"></circle>
+          <path d="M10.5 10.5 14 14"></path>
+        </svg>
+        <input
+          id="search-input"
+          class="search-input"
+          type="text"
+          autocomplete="off"
+          placeholder="输入模糊体感：发闷、太僵、心里虚、越改越烂…"
+        />
+        <button id="search-clear" class="icon-btn" type="button" title="清空搜索" hidden>×</button>
+      </div>
+
+      <div id="domain-strip" class="chip-strip" role="tablist" aria-label="领域筛选"></div>
+
+      <div class="verbs-block">
+        <div class="section-label-row">
+          <span class="section-label">微调短动词</span>
+          <span class="section-hint">点选即可叠加到输出约束</span>
+        </div>
+        <div id="verbs-grid" class="verbs-grid" role="group" aria-label="微调短动词"></div>
+      </div>
+    </section>
+
+    <main id="results-area" class="results-area" aria-label="候选专业维度">
+      <div id="results-meta" class="results-meta"></div>
+      <div id="results-list" class="results-list"></div>
+    </main>
+
+    <section id="personal-drawer" class="drawer" hidden aria-label="收入个人词典">
+      <div class="drawer-head">
+        <span class="drawer-title">收入个人词典</span>
+        <button id="drawer-close" class="icon-btn" type="button" title="收起">×</button>
+      </div>
+      <div class="drawer-grid">
+        <label class="field">
+          <span>我的原话（必填）</span>
+          <input id="p-goblin" type="text" placeholder="如：这动效太晃眼" />
+        </label>
+        <label class="field">
+          <span>精准术语（必填，禁黑话）</span>
+          <input id="p-term" type="text" placeholder="如：阻尼过冲 (Overshoot)" />
+        </label>
+        <label class="field">
+          <span>所属领域</span>
+          <select id="p-domain"></select>
+        </label>
+        <label class="field">
+          <span>区分锚点（选填）</span>
+          <input id="p-note" type="text" placeholder="如：落位回弹过头抢视线" />
+        </label>
+      </div>
+      <div id="drawer-msg" class="drawer-msg" role="alert" hidden></div>
+      <div class="drawer-actions">
+        <button id="drawer-save" class="btn btn-primary btn-sm" type="button">保存到个人词典</button>
+      </div>
+    </section>
+
+    <footer class="dock" aria-label="操作栏">
+      <div class="dock-top">
+        <div class="segmented" role="group" aria-label="输出模式">
+          <button type="button" class="seg-btn active" data-mode="ai">给 AI 约束</button>
+          <button type="button" class="seg-btn" data-mode="human">给人话术</button>
+          <button type="button" class="seg-btn" data-mode="both">双模</button>
+        </div>
+        <div class="selection-info">
+          <span id="selection-count">已选 0 项</span>
+          <button id="clear-selection" class="link-btn" type="button" hidden>清空</button>
+        </div>
+      </div>
+
+      <div class="dock-actions">
+        <button id="attach-btn" class="btn btn-primary" type="button" disabled>
+          挂到下一条消息
+        </button>
+        <button id="copy-btn" class="btn btn-secondary" type="button" disabled>
+          复制
+        </button>
+        <button id="drawer-toggle" class="btn btn-ghost" type="button">
+          + 个人词典
+        </button>
+      </div>
+      <div id="cap-hint" class="cap-hint" hidden>当前为全局视图，无绑定对话；可直接点「复制」使用。</div>
+    </footer>
+  </div>
+  <script type="module">/*__INLINE_JS__*/</script>
+</body>
+</html>
