@@ -1,25 +1,30 @@
-import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import {
+  BANNED_BUZZWORDS,
   DOMAIN_BY_FILE,
   DOMAIN_BY_SLUG,
   DOMAINS,
   PERSONAL_FILE,
   PERSONAL_SLUG,
+  STEERING_VERBS,
+  VALID_DOMAIN_SLUGS,
 } from "./domains.mjs";
-
-const execFileAsync = promisify(execFile);
+import {
+  computeAmbiguityHint,
+  findBannedBuzzword,
+  matchSteeringVerbs,
+  parseTableDataRows,
+  sanitizeCell,
+  scoreRow,
+  splitHumanAndAi,
+  stripColloquial,
+} from "./search-engine.mjs";
 
 function hasSkillLayout(dir) {
-  return (
-    Boolean(dir) &&
-    fs.existsSync(path.join(dir, "references")) &&
-    fs.existsSync(path.join(dir, "scripts", "lexicon.py"))
-  );
+  return Boolean(dir) && fs.existsSync(path.join(dir, "references"));
 }
 
 export function resolveDefaultSkillDir() {
@@ -42,66 +47,20 @@ export function resolveDefaultSkillDir() {
 
 export const DEFAULT_SKILL_DIR = resolveDefaultSkillDir();
 
-const UNESCAPED_PIPE_RE = /(?<!\\)\|/;
-const SEP_ROW_RE = /^\|[\s:\-|]+\|$/;
-
-function unescapeCell(value) {
-  return String(value ?? "").replace(/\\\|/g, "|").trim();
-}
-
-function splitMarkdownRow(line) {
-  const trimmed = line.trim();
-  if (!trimmed.startsWith("|") || !trimmed.endsWith("|")) return null;
-  const inner = trimmed.slice(1, -1);
-  return inner.split(UNESCAPED_PIPE_RE).map((cell) => unescapeCell(cell));
-}
-
-function parseTableDataRows(content) {
-  const lines = content.split(/\r?\n/);
-  const rows = [];
-  let sawSeparator = false;
-  for (let i = 0; i < lines.length; i += 1) {
-    const trimmed = lines[i].trim();
-    if (!trimmed.startsWith("|")) {
-      sawSeparator = false;
-      continue;
+function atomicWriteUtf8(filePath, content) {
+  const dir = path.dirname(filePath);
+  const tmpPath = path.join(dir, `.${path.basename(filePath)}.${process.pid}.${Date.now()}.tmp`);
+  try {
+    fs.writeFileSync(tmpPath, content, "utf8");
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    } catch {
+      // Ignore cleanup error after original write error.
     }
-    if (SEP_ROW_RE.test(trimmed) && trimmed.includes("-")) {
-      sawSeparator = true;
-      continue;
-    }
-    if (!sawSeparator) continue;
-    const cells = splitMarkdownRow(trimmed);
-    if (cells) {
-      rows.push({ line: i + 1, raw: trimmed, cells });
-    }
+    throw err;
   }
-  return rows;
-}
-
-function splitHumanAndAi(cellText) {
-  const text = String(cellText ?? "").trim();
-  const aiIdx = text.indexOf("给 AI：");
-  const humanIdx = text.indexOf("给人：");
-  if (humanIdx === 0 && aiIdx > humanIdx) {
-    return {
-      humanPhrase: text.slice(3, aiIdx).trim().replace(/[。；;]+$/, ""),
-      aiPhrase: text.slice(aiIdx + 5).trim(),
-    };
-  }
-  if (aiIdx >= 0 && humanIdx < 0) {
-    return {
-      humanPhrase: "",
-      aiPhrase: text.slice(aiIdx + 5).trim(),
-    };
-  }
-  if (humanIdx >= 0 && aiIdx < 0) {
-    return {
-      humanPhrase: text.slice(humanIdx + 3).trim(),
-      aiPhrase: "",
-    };
-  }
-  return { humanPhrase: text, aiPhrase: text };
 }
 
 function rowToHit({ file, line, raw, cells, tier, score }) {
@@ -118,12 +77,13 @@ function rowToHit({ file, line, raw, cells, tier, score }) {
       tier: tier || "exact",
       score: score ?? 125,
       file,
-      domainSlug: PERSONAL_SLUG,
+      domainSlug: matchedDomain ? matchedDomain.slug : PERSONAL_SLUG,
       domainLabel: matchedDomain ? `个人 · ${matchedDomain.shortLabel}` : "个人词典",
+      domainRaw,
       line,
       goblin,
       terms,
-      anchor: note === "-" ? `已沉淀的个人表达（${date}）` : note,
+      anchor: note === "-" || !note ? `已沉淀的个人表达（${date}）` : note,
       humanPhrase: `${goblin} → ${terms}`,
       aiPhrase: `按用户已确认表达理解：「${goblin}」指 ${terms}${note && note !== "-" ? `（${note}）` : ""}。`,
       isPersonal: true,
@@ -151,15 +111,32 @@ function rowToHit({ file, line, raw, cells, tier, score }) {
   };
 }
 
+function formatLocalDate() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 export function createLexiconBridge({ skillDir = DEFAULT_SKILL_DIR } = {}) {
   const resolvedSkillDir = path.resolve(skillDir);
   const refsDir = path.join(resolvedSkillDir, "references");
-  const scriptPath = path.join(resolvedSkillDir, "scripts", "lexicon.py");
 
   function readFileIfExists(filename) {
     const target = path.join(refsDir, filename);
     if (!fs.existsSync(target)) return null;
     return fs.readFileSync(target, "utf8");
+  }
+
+  function countTotalMappings() {
+    let total = 0;
+    for (const domain of DOMAINS) {
+      const content = readFileIfExists(domain.file);
+      if (!content) continue;
+      total += parseTableDataRows(content).filter((r) => r.cells.length === 4).length;
+    }
+    return total;
   }
 
   function listPersonal() {
@@ -227,53 +204,85 @@ export function createLexiconBridge({ skillDir = DEFAULT_SKILL_DIR } = {}) {
     return hits.slice(0, limit);
   }
 
-  async function searchLexicon({ query = "", domain = "", limit = 12 } = {}) {
+  function searchLexicon({ query = "", domain = "", limit = 12 } = {}) {
     const cleanQuery = String(query ?? "").trim();
     const cleanDomain = String(domain ?? "").trim();
     const safeLimit = Math.max(1, Math.min(40, Number(limit) || 12));
+    const totalMappings = countTotalMappings();
 
     if (!cleanQuery) {
-      return browseLexicon(cleanDomain, cleanDomain ? 24 : 20);
+      return {
+        hits: browseLexicon(cleanDomain, cleanDomain ? 24 : 20),
+        totalMappings,
+        ambiguityHint: "none",
+        distinctDomains: [],
+        matchedVerbs: [],
+      };
     }
 
+    const rawTokens = cleanQuery
+      .split(/\s+/)
+      .map((t) => t.toLowerCase())
+      .filter(Boolean);
+    const stems = rawTokens.map(stripColloquial);
+
+    let files = [];
     if (cleanDomain === PERSONAL_SLUG) {
-      const personalHits = browseLexicon(PERSONAL_SLUG, 50);
-      const qLower = cleanQuery.toLowerCase();
-      return personalHits
-        .filter((h) =>
-          `${h.goblin} ${h.terms} ${h.anchor}`.toLowerCase().includes(qLower)
-        )
-        .slice(0, safeLimit);
+      files = [PERSONAL_FILE];
+    } else if (cleanDomain && DOMAIN_BY_SLUG.has(cleanDomain)) {
+      files = [DOMAIN_BY_SLUG.get(cleanDomain).file, PERSONAL_FILE];
+    } else {
+      files = fs.existsSync(refsDir)
+        ? fs.readdirSync(refsDir).filter((f) => f.endsWith(".md")).sort()
+        : [];
     }
 
-    const args = [scriptPath, "--refs-dir", refsDir, "search", cleanQuery, "--json", "--limit", String(safeLimit)];
-    if (cleanDomain && DOMAIN_BY_SLUG.has(cleanDomain)) {
-      args.push("--domain", cleanDomain);
+    const matches = [];
+    for (const filename of files) {
+      const content = readFileIfExists(filename);
+      if (!content) continue;
+      const isPersonal = filename === PERSONAL_FILE;
+      for (const row of parseTableDataRows(content)) {
+        const res = scoreRow(rawTokens, stems, row.raw, row.rawCells, isPersonal);
+        if (!res) continue;
+        matches.push(
+          rowToHit({
+            file: filename,
+            line: row.line,
+            raw: row.raw,
+            cells: row.cells,
+            tier: res.tier,
+            score: res.score,
+          })
+        );
+      }
     }
 
-    const { stdout } = await execFileAsync("python3", args, {
-      encoding: "utf8",
-      timeout: 5000,
+    matches.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (a.file < b.file) return -1;
+      if (a.file > b.file) return 1;
+      return a.line - b.line;
     });
-    const rawItems = JSON.parse(stdout || "[]");
-    return rawItems.map((item) => {
-      const cells = splitMarkdownRow(item.row) || [];
-      return rowToHit({
-        file: item.file,
-        line: item.line,
-        raw: item.row,
-        cells,
-        tier: item.tier,
-        score: item.score,
-      });
-    });
+
+    const limited = matches.slice(0, safeLimit);
+    const { ambiguityHint, distinctDomains } = computeAmbiguityHint(limited);
+    const matchedVerbs = matchSteeringVerbs(cleanQuery, STEERING_VERBS);
+
+    return {
+      hits: limited,
+      totalMappings,
+      ambiguityHint,
+      distinctDomains,
+      matchedVerbs,
+    };
   }
 
-  async function appendPersonal({ goblin, term, domain, note = "-" }) {
-    const cleanGoblin = String(goblin ?? "").trim();
-    const cleanTerm = String(term ?? "").trim();
-    const cleanDomain = String(domain ?? "").trim() || "general";
-    const cleanNote = String(note ?? "").trim() || "-";
+  function appendPersonal({ goblin, term, domain, note = "-", upsert = false }) {
+    const cleanGoblin = sanitizeCell(goblin);
+    const cleanTerm = sanitizeCell(term);
+    const cleanDomain = sanitizeCell(domain) || "general";
+    const cleanNote = sanitizeCell(note) || "-";
 
     if (!cleanGoblin || !cleanTerm) {
       return {
@@ -283,47 +292,155 @@ export function createLexiconBridge({ skillDir = DEFAULT_SKILL_DIR } = {}) {
       };
     }
 
-    const args = [
-      scriptPath,
-      "--refs-dir",
-      refsDir,
-      "append",
-      "--goblin",
-      cleanGoblin,
-      "--term",
-      cleanTerm,
-      "--domain",
-      cleanDomain,
-      "--note",
-      cleanNote,
-    ];
-
-    try {
-      const { stdout } = await execFileAsync("python3", args, {
-        encoding: "utf8",
-        timeout: 5000,
-      });
-      return {
-        ok: true,
-        message: stdout.trim() || `已收入个人词典：${cleanGoblin} → ${cleanTerm}`,
-        personalEntries: listPersonal(),
-      };
-    } catch (err) {
-      const stderr = String(err?.stderr || err?.message || "写入失败").trim();
-      const friendly = stderr.replace(/^Error:\s*/i, "");
+    const allowed = new Set([...VALID_DOMAIN_SLUGS, "general"]);
+    if (!allowed.has(cleanDomain)) {
       return {
         ok: false,
-        message: friendly,
+        message: `无效领域 '${cleanDomain}'。可选：${[...allowed].sort().join(", ")}。`,
         personalEntries: listPersonal(),
       };
     }
+
+    for (const [label, value] of [
+      ["精准术语", cleanTerm],
+      ["区分锚点", cleanNote],
+    ]) {
+      const banned = findBannedBuzzword(value, BANNED_BUZZWORDS);
+      if (banned) {
+        return {
+          ok: false,
+          message: `${label}包含禁用黑话「${banned}」，请替换为精准概念。`,
+          personalEntries: listPersonal(),
+        };
+      }
+    }
+
+    const personalPath = path.join(refsDir, PERSONAL_FILE);
+    if (!fs.existsSync(personalPath)) {
+      return {
+        ok: false,
+        message: `缺少 ${PERSONAL_FILE}`,
+        personalEntries: [],
+      };
+    }
+
+    const existingContent = fs.readFileSync(personalPath, "utf8");
+    const existingRows = parseTableDataRows(existingContent);
+    const entryDate = formatLocalDate();
+    const newRow = `| ${entryDate} | ${cleanDomain} | ${cleanGoblin} | ${cleanTerm} | ${cleanNote} |`;
+    const gKey = cleanGoblin.toLowerCase();
+    const pairKey = `${gKey}\u0000${cleanTerm.toLowerCase()}`;
+
+    if (upsert) {
+      const lines = existingContent.split(/\r?\n/);
+      let updatedLine = null;
+      for (const row of existingRows) {
+        if (row.rawCells.length >= 4 && row.rawCells[2].toLowerCase() === gKey) {
+          lines[row.line - 1] = newRow;
+          updatedLine = row.line;
+          break;
+        }
+      }
+      if (updatedLine !== null) {
+        const nextText = lines.join("\n").replace(/\n*$/, "\n");
+        atomicWriteUtf8(personalPath, nextText);
+        return {
+          ok: true,
+          updated: true,
+          message: `已更新个人词典：${goblin.trim()} → ${term.trim()}`,
+          personalEntries: listPersonal(),
+        };
+      }
+    } else {
+      for (const row of existingRows) {
+        if (row.rawCells.length >= 4) {
+          const existingKey = `${row.rawCells[2].toLowerCase()}\u0000${row.rawCells[3].toLowerCase()}`;
+          if (existingKey === pairKey) {
+            return {
+              ok: false,
+              message: `个人词典已存在相同映射：「${goblin.trim()}」→「${term.trim()}」。`,
+              personalEntries: listPersonal(),
+            };
+          }
+        }
+      }
+    }
+
+    const prefix = existingContent.endsWith("\n") ? "" : "\n";
+    atomicWriteUtf8(personalPath, `${existingContent}${prefix}${newRow}\n`);
+    return {
+      ok: true,
+      updated: false,
+      message: `已收入个人词典：${goblin.trim()} → ${term.trim()}`,
+      personalEntries: listPersonal(),
+    };
+  }
+
+  function deletePersonal({ line, goblin, term } = {}) {
+    const personalPath = path.join(refsDir, PERSONAL_FILE);
+    if (!fs.existsSync(personalPath)) {
+      return {
+        ok: false,
+        message: `缺少 ${PERSONAL_FILE}`,
+        personalEntries: [],
+      };
+    }
+
+    const hasLine = Number.isInteger(line) && line > 0;
+    const cleanGoblin = goblin ? sanitizeCell(goblin).toLowerCase() : "";
+    const cleanTerm = term ? sanitizeCell(term).toLowerCase() : "";
+    if (!hasLine && !cleanGoblin) {
+      return {
+        ok: false,
+        message: "请指定要删除的行号或原话。",
+        personalEntries: listPersonal(),
+      };
+    }
+
+    const content = fs.readFileSync(personalPath, "utf8");
+    const rows = parseTableDataRows(content);
+    let targetRow = null;
+    for (const row of rows) {
+      if (hasLine) {
+        if (row.line === line) {
+          targetRow = row;
+          break;
+        }
+      } else if (row.rawCells.length >= 4) {
+        const gMatch = row.rawCells[2].toLowerCase() === cleanGoblin;
+        const tMatch = !cleanTerm || row.rawCells[3].toLowerCase() === cleanTerm;
+        if (gMatch && tMatch) {
+          targetRow = row;
+          break;
+        }
+      }
+    }
+
+    if (!targetRow) {
+      return {
+        ok: false,
+        message: "未找到匹配的个人词典条目。",
+        personalEntries: listPersonal(),
+      };
+    }
+
+    const lines = content.split(/\r?\n/);
+    lines.splice(targetRow.line - 1, 1);
+    atomicWriteUtf8(personalPath, lines.join("\n").replace(/\n*$/, "\n"));
+    return {
+      ok: true,
+      message: `已删除个人词典：${targetRow.cells[2] || `L${targetRow.line}`}`,
+      personalEntries: listPersonal(),
+    };
   }
 
   return {
     skillDir: resolvedSkillDir,
     refsDir,
+    countTotalMappings,
     searchLexicon,
     appendPersonal,
+    deletePersonal,
     listPersonal,
   };
 }

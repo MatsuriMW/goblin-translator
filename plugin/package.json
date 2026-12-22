@@ -6,7 +6,7 @@
   "description": "哥布林语翻译器：Antigravity MCP App side-pane plugin backed by the canonical goblin-translator skill lexicon.",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node --test test/server.test.mjs"
+    "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "^1.0.0",

@@ -399,6 +399,30 @@ html, body {
   line-height: 1.45;
 }
 
+.axis-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.axis-action-btn {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.axis-action-btn:hover {
+  color: var(--accent);
+}
+
+.axis-action-btn.danger:hover {
+  color: var(--danger);
+}
+
 .empty-state {
   padding: 28px 16px;
   text-align: center;

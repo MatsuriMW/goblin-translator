@@ -230,5 +230,32 @@
     "expected_domains": [],
     "cross_domain": false,
     "negative": true
+  },
+  {
+    "id": "V01",
+    "category": "steering_verb",
+    "query": "降噪",
+    "expected_domains": [],
+    "expected_verbs": ["降噪"],
+    "cross_domain": false,
+    "negative": false
+  },
+  {
+    "id": "V02",
+    "category": "steering_verb",
+    "query": "去吞错",
+    "expected_domains": [],
+    "expected_verbs": ["去吞错"],
+    "cross_domain": false,
+    "negative": false
+  },
+  {
+    "id": "V03",
+    "category": "steering_verb",
+    "query": "左移校验",
+    "expected_domains": [],
+    "expected_verbs": ["左移校验"],
+    "cross_domain": false,
+    "negative": false
   }
 ]

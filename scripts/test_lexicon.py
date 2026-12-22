@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -26,7 +27,18 @@ def run_cli(*args: str) -> tuple[int, str, str]:
     return code, stdout.getvalue(), stderr.getvalue()
 
 
-def write_domain_file(path: Path, row_count: int = 10, term_override: str = "术语A") -> None:
+def copy_catalog(refs_dir: Path) -> None:
+    shutil.copy2(lexicon.DEFAULT_REFS_DIR / lexicon.CATALOG_FILENAME, refs_dir / lexicon.CATALOG_FILENAME)
+
+
+def write_domain_file(
+    path: Path,
+    row_count: int = 10,
+    term_override: str = "术语A",
+    *,
+    include_ai_prefix: bool = True,
+    duplicate_goblin: bool = False,
+) -> None:
     lines = [
         "# 测试领域 逆向体感词典",
         "",
@@ -34,7 +46,9 @@ def write_domain_file(path: Path, row_count: int = 10, term_override: str = "术
         "| --- | --- | --- | --- |",
     ]
     for i in range(row_count):
-        lines.append(f"| 原话{i} | {term_override} | 区分{i} | 给人：说法{i}。 |")
+        goblin = "原话重复" if (duplicate_goblin and i in (0, 1)) else f"原话{i}"
+        col4 = f"给人：说法{i}。给 AI：约束{i}。" if include_ai_prefix else f"给人：说法{i}。"
+        lines.append(f"| {goblin} | {term_override} | 区分{i} | {col4} |")
     with path.open("w", encoding="utf-8", newline="\n") as fh:
         fh.write("\n".join(lines) + "\n")
 
@@ -58,8 +72,8 @@ class TestLexicon(unittest.TestCase):
     def test_check_fails_on_missing_or_short_domain_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             refs = Path(tmp)
+            copy_catalog(refs)
             write_personal_file(refs / lexicon.PERSONAL_LEXICON)
-            # Only populate 7 files and make one have < 10 rows.
             for idx, filename in enumerate(lexicon.EXPECTED_DOMAINS[:-1]):
                 write_domain_file(refs / filename, row_count=5 if idx == 0 else 10)
             code, _out, err = run_cli("--refs-dir", str(refs), "check")
@@ -67,9 +81,37 @@ class TestLexicon(unittest.TestCase):
             self.assertIn(f"MISSING {lexicon.EXPECTED_DOMAINS[-1]}", err)
             self.assertIn("only 5 table row(s)", err)
 
+    def test_check_fails_on_missing_catalog(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            refs = Path(tmp)
+            write_personal_file(refs / lexicon.PERSONAL_LEXICON)
+            for filename in lexicon.EXPECTED_DOMAINS:
+                write_domain_file(refs / filename, row_count=10)
+            code, _out, err = run_cli("--refs-dir", str(refs), "check")
+            self.assertEqual(code, 1)
+            self.assertIn("MISSING catalog.json", err)
+
+    def test_check_fails_on_missing_ai_prefix_and_duplicate_goblin(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            refs = Path(tmp)
+            copy_catalog(refs)
+            write_personal_file(refs / lexicon.PERSONAL_LEXICON)
+            for idx, filename in enumerate(lexicon.EXPECTED_DOMAINS):
+                write_domain_file(
+                    refs / filename,
+                    row_count=10,
+                    include_ai_prefix=(idx != 0),
+                    duplicate_goblin=(idx == 1),
+                )
+            code, _out, err = run_cli("--refs-dir", str(refs), "check")
+            self.assertEqual(code, 1)
+            self.assertIn("must contain both '给人：' and '给 AI：'", err)
+            self.assertIn("duplicate goblin key", err)
+
     def test_check_fails_on_banned_buzzword_in_term_column(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             refs = Path(tmp)
+            copy_catalog(refs)
             write_personal_file(refs / lexicon.PERSONAL_LEXICON)
             for idx, filename in enumerate(lexicon.EXPECTED_DOMAINS):
                 term = "业务赋能" if idx == 0 else "清晰术语"
@@ -89,12 +131,67 @@ class TestLexicon(unittest.TestCase):
         self.assertIn("audio-sound-mix.md", out2)
         self.assertNotIn("ui-visual-design.md", out2)
 
-    def test_append_escapes_pipes_deduplicates_and_blocks_buzzwords(self) -> None:
+    def test_search_envelope_ambiguity_and_steering_verbs(self) -> None:
+        code, out, err = run_cli("search", "发闷", "--envelope")
+        self.assertEqual(code, 0, msg=err)
+        env = json.loads(out)
+        self.assertEqual(env["ambiguity_hint"], "high")
+        self.assertIn("ui-visual-design", env["distinct_domains"])
+        self.assertIn("audio-sound-mix", env["distinct_domains"])
+        self.assertEqual(env["hits"][0]["domain_slug"] in ("ui-visual-design", "audio-sound-mix"), True)
+        self.assertTrue(env["hits"][0]["human_phrase"])
+        self.assertTrue(env["hits"][0]["ai_phrase"])
+
+        vcode, vout, verr = run_cli("search", "帮我左移校验一下", "--envelope")
+        self.assertEqual(vcode, 0, msg=verr)
+        venv = json.loads(vout)
+        self.assertEqual([v["verb"] for v in venv["matched_verbs"]], ["左移校验"])
+
+        ncode, nout, nerr = run_cli("search", "delegate navigate", "--envelope")
+        self.assertEqual(ncode, 0, msg=nerr)
+        nenv = json.loads(nout)
+        self.assertEqual(nenv["matched_verbs"], [])
+
+    def test_append_guards_upsert_and_delete(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             refs = Path(tmp)
+            copy_catalog(refs)
             personal = refs / lexicon.PERSONAL_LEXICON
             write_personal_file(personal)
 
+            # Invalid domain rejected.
+            bad_dom, _o, bad_dom_err = run_cli(
+                "--refs-dir",
+                str(refs),
+                "append",
+                "--goblin",
+                "太乱",
+                "--term",
+                "视觉降噪 (Declutter)",
+                "--domain",
+                "ui-design-typo",
+            )
+            self.assertEqual(bad_dom, 1)
+            self.assertIn("invalid --domain", bad_dom_err)
+
+            # Banned buzzword in --note rejected.
+            bad_note, _o, bad_note_err = run_cli(
+                "--refs-dir",
+                str(refs),
+                "append",
+                "--goblin",
+                "要更顺手",
+                "--term",
+                "降低操作摩擦 (Low Friction)",
+                "--domain",
+                "product-workflow",
+                "--note",
+                "打造业务闭环",
+            )
+            self.assertEqual(bad_note, 1)
+            self.assertIn("闭环", bad_note_err)
+
+            # Normal append with pipe escaping.
             code, out, err = run_cli(
                 "--refs-dir",
                 str(refs),
@@ -115,12 +212,11 @@ class TestLexicon(unittest.TestCase):
             content = personal.read_text(encoding="utf-8")
             self.assertIn(r"这东西 \| 太晃眼", content)
 
-            # Verify valid 5-column row after pipe escaping.
             rows = lexicon.iter_table_data_rows(personal)
             self.assertEqual(len(rows), 1)
             self.assertEqual(len(rows[0][2]), 5)
 
-            # Duplicate entry must be rejected.
+            # Duplicate entry without --upsert rejected.
             dup_code, _dup_out, dup_err = run_cli(
                 "--refs-dir",
                 str(refs),
@@ -137,7 +233,31 @@ class TestLexicon(unittest.TestCase):
             self.assertEqual(dup_code, 1)
             self.assertIn("duplicate", dup_err)
 
-            # Banned buzzword in --term must be rejected.
+            # --upsert updates existing row in place.
+            up_code, up_out, up_err = run_cli(
+                "--refs-dir",
+                str(refs),
+                "append",
+                "--goblin",
+                "这东西 | 太晃眼",
+                "--term",
+                "阻尼过冲 (Damping Overshoot)",
+                "--domain",
+                "ui-visual-design",
+                "--note",
+                "已修订锚点",
+                "--date",
+                "2026-12-24",
+                "--upsert",
+            )
+            self.assertEqual(up_code, 0, msg=up_err)
+            self.assertIn("Updated", up_out)
+            rows_after_up = lexicon.iter_table_data_rows(personal)
+            self.assertEqual(len(rows_after_up), 1)
+            self.assertEqual(rows_after_up[0][2][3], "阻尼过冲 (Damping Overshoot)")
+            self.assertEqual(rows_after_up[0][2][4], "已修订锚点")
+
+            # Banned buzzword in --term rejected.
             bad_code, _bad_out, bad_err = run_cli(
                 "--refs-dir",
                 str(refs),
@@ -151,6 +271,42 @@ class TestLexicon(unittest.TestCase):
             )
             self.assertEqual(bad_code, 1)
             self.assertIn("抓手", bad_err)
+
+            # Delete by goblin.
+            del_code, del_out, del_err = run_cli(
+                "--refs-dir",
+                str(refs),
+                "delete",
+                "--goblin",
+                "这东西 | 太晃眼",
+            )
+            self.assertEqual(del_code, 0, msg=del_err)
+            self.assertIn("Deleted", del_out)
+            self.assertEqual(len(lexicon.iter_table_data_rows(personal)), 0)
+
+            # Delete missing entry fails.
+            miss_code, _mo, miss_err = run_cli("--refs-dir", str(refs), "delete", "--line", "999")
+            self.assertEqual(miss_code, 1)
+            self.assertIn("no matching entry", miss_err)
+
+            # Append and delete by line number.
+            run_cli(
+                "--refs-dir",
+                str(refs),
+                "append",
+                "--goblin",
+                "测试删除行",
+                "--term",
+                "清晰术语 (Clear Term)",
+                "--domain",
+                "general",
+                "--date",
+                "2026-12-23",
+            )
+            r_line = lexicon.iter_table_data_rows(personal)[0][0]
+            del_l_code, _dlo, del_l_err = run_cli("--refs-dir", str(refs), "delete", "--line", str(r_line))
+            self.assertEqual(del_l_code, 0, msg=del_l_err)
+            self.assertEqual(len(lexicon.iter_table_data_rows(personal)), 0)
 
     def test_colloquial_variant_retrieval(self) -> None:
         expectations = [
@@ -194,13 +350,13 @@ class TestLexicon(unittest.TestCase):
         self.assertEqual(code, 0, msg=err)
         items = json.loads(out)
         self.assertEqual(len(items), 2)
-        self.assertIn("tier", items[0])
-        self.assertIn("score", items[0])
-        self.assertIn("file", items[0])
+        for key in ("tier", "score", "file", "line", "domain_slug", "human_phrase", "ai_phrase"):
+            self.assertIn(key, items[0])
 
     def test_personal_lexicon_stem_fuzzy_and_priority(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             refs = Path(tmp)
+            copy_catalog(refs)
             personal = refs / lexicon.PERSONAL_LEXICON
             write_personal_file(personal)
             ui_file = refs / "ui-visual-design.md"
@@ -209,7 +365,7 @@ class TestLexicon(unittest.TestCase):
                 "",
                 "| 哥布林语 / 模糊体感 | 背后可能的精准维度与术语 | 区分锚点 | 落地说法 |",
                 "| --- | --- | --- | --- |",
-                "| 动起来很僵 / 晃眼 | 缓动生硬（Linear Easing） | 匀速直线启停 | 改用 ease-out |",
+                "| 动起来很僵 / 晃眼 | 缓动生硬（Linear Easing） | 匀速直线启停 | 给人：生硬。给 AI：改用 ease-out |",
             ]
             with ui_file.open("w", encoding="utf-8", newline="\n") as fh:
                 fh.write("\n".join(lines) + "\n")
@@ -242,6 +398,7 @@ class TestLexicon(unittest.TestCase):
     def test_buzzword_granularity_blocked_but_film_grain_allowed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             refs = Path(tmp)
+            copy_catalog(refs)
             write_personal_file(refs / lexicon.PERSONAL_LEXICON)
             bad_code, _bad_out, bad_err = run_cli(
                 "--refs-dir",
@@ -269,6 +426,27 @@ class TestLexicon(unittest.TestCase):
                 "photography-lighting-prompt",
             )
             self.assertEqual(ok_code, 0, msg=ok_err)
+
+    def test_check_sync_dir_detects_drift(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sync = Path(tmp)
+            repo_root = lexicon.DEFAULT_REFS_DIR.parent
+            shutil.copy2(repo_root / "SKILL.md", sync / "SKILL.md")
+            (sync / "scripts").mkdir()
+            shutil.copy2(repo_root / "scripts" / "lexicon.py", sync / "scripts" / "lexicon.py")
+            (sync / "references").mkdir()
+            copy_catalog(sync / "references")
+            for name in lexicon.EXPECTED_DOMAINS:
+                shutil.copy2(lexicon.DEFAULT_REFS_DIR / name, sync / "references" / name)
+            ok_code, ok_out, ok_err = run_cli("check", "--sync-dir", str(sync))
+            self.assertEqual(ok_code, 0, msg=ok_err)
+            self.assertIn("sync", ok_out)
+
+            # Mutate one file to confirm drift detection fails.
+            (sync / "SKILL.md").write_text("# drifted\n", encoding="utf-8")
+            bad_code, _bo, bad_err = run_cli("check", "--sync-dir", str(sync))
+            self.assertEqual(bad_code, 1)
+            self.assertIn("SYNC drift", bad_err)
 
 
 if __name__ == "__main__":
