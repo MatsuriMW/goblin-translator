@@ -448,6 +448,128 @@ class TestLexicon(unittest.TestCase):
             self.assertEqual(bad_code, 1)
             self.assertIn("SYNC drift", bad_err)
 
+    def test_check_fails_gracefully_on_invalid_catalog_schema_and_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            refs = Path(tmp)
+            write_personal_file(refs / lexicon.PERSONAL_LEXICON)
+            for filename in lexicon.EXPECTED_DOMAINS:
+                write_domain_file(refs / filename, row_count=10)
+
+            (refs / lexicon.CATALOG_FILENAME).write_text("{}", encoding="utf-8")
+            code, _out, err = run_cli("--refs-dir", str(refs), "check")
+            self.assertEqual(code, 1)
+            self.assertIn("invalid catalog", err)
+
+            (refs / lexicon.CATALOG_FILENAME).write_text("{broken", encoding="utf-8")
+            code2, _out2, err2 = run_cli("--refs-dir", str(refs), "check")
+            self.assertEqual(code2, 1)
+            self.assertIn("invalid catalog", err2)
+
+    def test_check_accepts_aligned_separator_row(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            refs = Path(tmp)
+            copy_catalog(refs)
+            for filename in lexicon.EXPECTED_DOMAINS:
+                write_domain_file(refs / filename, row_count=10)
+            personal = refs / lexicon.PERSONAL_LEXICON
+            personal.write_text(
+                "# 个人词典\n\n"
+                "| 日期 | 领域 | 我的哥布林语 / 原话 | 精准术语 | 区分锚点 / 适用场景 |\n"
+                "| :--- | :--- | :--- | :--- | :--- |\n",
+                encoding="utf-8",
+            )
+            code, out, err = run_cli("--refs-dir", str(refs), "check")
+            self.assertEqual(code, 0, msg=f"stdout={out}\nstderr={err}")
+
+    def test_search_ambiguity_computed_before_limit(self) -> None:
+        code, out, err = run_cli("search", "发闷", "--limit", "1", "--envelope")
+        self.assertEqual(code, 0, msg=err)
+        env = json.loads(out)
+        self.assertEqual(len(env["hits"]), 1)
+        self.assertEqual(env["ambiguity_hint"], "high")
+        self.assertIn("ui-visual-design", env["distinct_domains"])
+        self.assertIn("audio-sound-mix", env["distinct_domains"])
+
+    def test_append_rejects_bad_date_and_inserts_inside_table_with_footer(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            refs = Path(tmp)
+            copy_catalog(refs)
+            personal = refs / lexicon.PERSONAL_LEXICON
+            personal.write_text(
+                "# 个人词典\n\n"
+                "| 日期 | 领域 | 我的哥布林语 / 原话 | 精准术语 | 区分锚点 / 适用场景 |\n"
+                "| --- | --- | --- | --- | --- |\n"
+                "\n"
+                "<!-- footer note -->\n",
+                encoding="utf-8",
+            )
+            bad_code, _bo, bad_err = run_cli(
+                "--refs-dir",
+                str(refs),
+                "append",
+                "--goblin",
+                "太乱",
+                "--term",
+                "视觉降噪 (Declutter)",
+                "--domain",
+                "ui-visual-design",
+                "--date",
+                "2026-01-01 | injected",
+            )
+            self.assertEqual(bad_code, 1)
+            self.assertIn("invalid --date", bad_err)
+
+            ok_code, _oo, ok_err = run_cli(
+                "--refs-dir",
+                str(refs),
+                "append",
+                "--goblin",
+                "太乱",
+                "--term",
+                "视觉降噪 (Declutter)",
+                "--domain",
+                "ui-visual-design",
+                "--date",
+                "2026-12-23",
+            )
+            self.assertEqual(ok_code, 0, msg=ok_err)
+            rows = lexicon.iter_table_data_rows(personal)
+            self.assertEqual(len(rows), 1)
+            self.assertIn("<!-- footer note -->", personal.read_text(encoding="utf-8"))
+
+    def test_delete_rejects_stale_line_with_mismatched_goblin(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            refs = Path(tmp)
+            copy_catalog(refs)
+            personal = refs / lexicon.PERSONAL_LEXICON
+            write_personal_file(personal)
+            run_cli(
+                "--refs-dir",
+                str(refs),
+                "append",
+                "--goblin",
+                "条目一",
+                "--term",
+                "术语一 (Term A)",
+                "--domain",
+                "general",
+                "--date",
+                "2026-12-23",
+            )
+            line_no = lexicon.iter_table_data_rows(personal)[0][0]
+            code, _out, err = run_cli(
+                "--refs-dir",
+                str(refs),
+                "delete",
+                "--line",
+                str(line_no),
+                "--goblin",
+                "别的条目",
+            )
+            self.assertEqual(code, 1)
+            self.assertIn("stale line", err)
+            self.assertEqual(len(lexicon.iter_table_data_rows(personal)), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

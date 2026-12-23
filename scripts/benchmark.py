@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -22,8 +23,10 @@ EVALS_DIR = SKILL_ROOT / "evals"
 DEFAULT_RETRIEVAL_CASES = EVALS_DIR / "retrieval_cases.json"
 DEFAULT_E2E_CASES = EVALS_DIR / "e2e_cases.json"
 
-HIT_LINE_RE = re.compile(r"^(?:\[[^\]]+\])?\[([a-z0-9-]+\.md):L\d+\]")
 TEST_META_RE = re.compile(r"\[TEST_META\].*$", re.DOTALL)
+AI_HEADING_RE = re.compile(
+    r"(?m)^\s*(?:#{1,6}\s*)?\*{0,2}(?:\d+[.、]\s*)?(?:给\s*AI|AI\s*指令|可执行\s*Spec|Spec\s*版)"
+)
 BILINGUAL_TERM_RE = re.compile(
     r"[\u4e00-\u9fffA-Za-z0-9/\-]{2,20}\s*[（(][A-Za-z][A-Za-z0-9\s/\-&.,'+:]{2,45}[)）]"
 )
@@ -48,11 +51,13 @@ def write_json(path: Path, data: object) -> None:
 
 
 def run_lexicon_search(query: str) -> dict:
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
     proc = subprocess.run(
         [sys.executable, str(LEXICON_SCRIPT), "search", query, "--envelope"],
         capture_output=True,
         text=True,
         encoding="utf-8",
+        env=env,
         check=False,
     )
     if proc.returncode != 0:
@@ -200,12 +205,15 @@ def cmd_compare(v1_path: Path, v2_path: Path) -> int:
     m2 = v2["metrics"]
 
     print(f"Compare: {v1_path.name} -> {v2_path.name}")
-    for key in (
+    compare_keys = [
         "positive_hit_rate",
         "domain_recall_at_5",
         "cross_domain_complete_rate",
         "negative_fp_rate",
-    ):
+    ]
+    if "verb_hit_rate" in m1 and "verb_hit_rate" in m2:
+        compare_keys.append("verb_hit_rate")
+    for key in compare_keys:
         a = m1[key] * 100
         b = m2[key] * 100
         diff = b - a
@@ -285,15 +293,10 @@ def has_ai_block(text: str) -> bool:
 
 
 def extract_ai_section(text: str) -> str:
-    """Return text starting from the AI Spec section when present, else code blocks."""
-    idx = max(
-        text.find("给 AI"),
-        text.find("给AI"),
-        text.find("AI 指令"),
-        text.find("Spec 版"),
-    )
-    if idx >= 0:
-        return text[idx:]
+    """Return text starting from the first AI Spec heading when present, else code blocks."""
+    match = AI_HEADING_RE.search(text)
+    if match:
+        return text[match.start() :]
     blocks = CODE_BLOCK_RE.findall(text)
     return "\n".join(blocks)
 
@@ -427,9 +430,10 @@ def score_case(case: dict, entry: dict) -> dict:
             + (5 if ok_no_dump else 0)
         )
     elif mode == "sharpen_prompt":
+        lower_clean = clean.lower()
         q_expert = "专家" in clean
-        q_raw = any(m in clean for m in ("一手", "原始", "日志", "profile", "火焰图", "执行计划", "EXPLAIN", "explain"))
-        q_tool = any(m in clean for m in ("工具", "方法", "benchmark", "压测", "explain", "trace"))
+        q_raw = any(m in lower_clean for m in ("一手", "原始", "日志", "profile", "火焰图", "执行计划", "explain"))
+        q_tool = any(m in lower_clean for m in ("工具", "方法", "benchmark", "压测", "explain", "trace"))
         q_proof = any(m in clean for m in ("证明", "客观", "证据", "验收"))
         avoid_clause = has_avoid_clause(clean)
         verify_signal = has_verify_signal(clean)

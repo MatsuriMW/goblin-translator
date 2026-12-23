@@ -4,7 +4,13 @@ import {
   applyHostFonts,
   applyHostStyleVariables,
 } from "@modelcontextprotocol/ext-apps/app-with-deps";
-import { BANNED_BUZZWORDS, DOMAINS, PERSONAL_SLUG, STEERING_VERBS } from "../domains.mjs";
+import {
+  BANNED_BUZZWORDS,
+  DOMAINS,
+  PERSONAL_FILE,
+  PERSONAL_SLUG,
+  STEERING_VERBS,
+} from "../domains.mjs";
 
 const TIER_LABELS = {
   exact: "精准",
@@ -19,14 +25,16 @@ const state = {
   domain: "",
   mode: "ai", // ai | human | both
   domains: [
-    { slug: PERSONAL_SLUG, file: "personal-lexicon.md", label: "个人词典", shortLabel: "个人词典" },
+    { slug: PERSONAL_SLUG, file: PERSONAL_FILE, label: "个人词典", shortLabel: "个人词典" },
     ...DOMAINS,
   ],
   verbs: STEERING_VERBS,
   bannedBuzzwords: BANNED_BUZZWORDS,
   totalMappings: 0,
   ambiguityHint: "none",
-  editingPersonal: false,
+  editingTarget: null,
+  savingPersonal: false,
+  editorSessionId: 0,
   hits: [],
   hitMap: new Map(),
   selectedHitIds: new Set(),
@@ -65,7 +73,7 @@ const el = {
   modeBtns: Array.from(document.querySelectorAll(".seg-btn")),
 };
 
-const app = new App({ name: "哥布林语翻译器", version: "1.0.0" }, {});
+const app = new App({ name: "哥布林语翻译器", version: "1.1.0" }, {});
 let statusTimer = null;
 let debounceTimer = null;
 
@@ -95,6 +103,10 @@ function populateDomainSelect() {
     opt.textContent = d.label;
     el.pDomain.appendChild(opt);
   }
+  const generalOpt = document.createElement("option");
+  generalOpt.value = "general";
+  generalOpt.textContent = "通用 / 跨领域 (general)";
+  el.pDomain.appendChild(generalOpt);
 }
 
 function renderDomains() {
@@ -239,13 +251,21 @@ function renderResults() {
       editBtn.addEventListener("click", (ev) => {
         ev.preventDefault();
         ev.stopPropagation();
+        if (state.savingPersonal) {
+          showStatus("正在保存中，请稍候", "error");
+          return;
+        }
+        state.editorSessionId += 1;
+        state.editingTarget = {
+          id: hit.id,
+          line: hit.line,
+          goblin: hit.goblin,
+          term: hit.terms,
+        };
         el.pGoblin.value = hit.goblin;
         el.pTerm.value = hit.terms;
-        if (hit.domainRaw && hit.domainRaw !== "general") {
-          el.pDomain.value = hit.domainRaw;
-        }
+        el.pDomain.value = hit.domainRaw || "general";
         el.pNote.value = hit.anchor && !hit.anchor.startsWith("已沉淀的个人表达") ? hit.anchor : "";
-        state.editingPersonal = true;
         setDrawerOpen(true, { keepPrefill: true });
       });
 
@@ -256,7 +276,10 @@ function renderResults() {
       delBtn.addEventListener("click", (ev) => {
         ev.preventDefault();
         ev.stopPropagation();
-        void deletePersonalEntry(hit);
+        delBtn.disabled = true;
+        void deletePersonalEntry(hit).finally(() => {
+          delBtn.disabled = false;
+        });
       });
 
       actions.append(editBtn, delBtn);
@@ -461,7 +484,11 @@ function setDrawerOpen(open, { keepPrefill = false } = {}) {
   el.drawer.hidden = !open;
   el.drawerMsg.hidden = true;
   if (!open) {
-    state.editingPersonal = false;
+    state.editorSessionId += 1;
+    state.editingTarget = null;
+    el.pGoblin.value = "";
+    el.pTerm.value = "";
+    el.pNote.value = "";
     return;
   }
   if (!keepPrefill && state.query.trim() && !el.pGoblin.value.trim()) {
@@ -484,6 +511,7 @@ async function deletePersonalEntry(hit) {
     }
     if (sc?.ok) {
       state.selectedHitIds.delete(hit.id);
+      state.hitMap.delete(hit.id);
       showStatus("已删除个人词条");
       renderDomains();
       renderDock();
@@ -583,38 +611,68 @@ function bindEvents() {
       return;
     }
 
+    const sessionId = state.editorSessionId;
+    const editingTarget = state.editingTarget;
+    const payload = {
+      goblin,
+      term,
+      domain,
+      note,
+      upsert: Boolean(editingTarget),
+    };
+    if (editingTarget) {
+      payload.originalLine = editingTarget.line;
+      payload.originalGoblin = editingTarget.goblin;
+      payload.originalTerm = editingTarget.term;
+    }
+
+    state.savingPersonal = true;
     el.drawerSave.disabled = true;
     el.drawerMsg.hidden = true;
     try {
       const res = await app.callServerTool({
         name: "goblin_translator_append_personal",
-        arguments: { goblin, term, domain, note, upsert: state.editingPersonal },
+        arguments: payload,
       });
       const sc = res?.structuredContent;
       if (Array.isArray(sc?.personalEntries)) {
         state.personalCount = sc.personalEntries.length;
       }
       if (sc?.ok) {
-        state.editingPersonal = false;
-        el.pGoblin.value = "";
-        el.pTerm.value = "";
-        el.pNote.value = "";
-        el.drawerMsg.dataset.tone = "success";
-        el.drawerMsg.textContent = sc.message || "已收入个人词典";
-        el.drawerMsg.hidden = false;
+        if (editingTarget?.id && state.selectedHitIds.has(editingTarget.id)) {
+          state.selectedHitIds.delete(editingTarget.id);
+          state.hitMap.delete(editingTarget.id);
+          if (sc.entry?.id) {
+            state.hitMap.set(sc.entry.id, sc.entry);
+            state.selectedHitIds.add(sc.entry.id);
+          }
+        }
+        if (sessionId === state.editorSessionId) {
+          state.editingTarget = null;
+          el.pGoblin.value = "";
+          el.pTerm.value = "";
+          el.pNote.value = "";
+          el.drawerMsg.dataset.tone = "success";
+          el.drawerMsg.textContent = sc.message || "已收入个人词典";
+          el.drawerMsg.hidden = false;
+        }
         showStatus(sc.updated ? "已更新个人词典" : "已收入个人词典");
         renderDomains();
+        renderDock();
         void runSearch();
-      } else {
+      } else if (sessionId === state.editorSessionId) {
         el.drawerMsg.dataset.tone = "error";
         el.drawerMsg.textContent = sc?.message || "写入失败";
         el.drawerMsg.hidden = false;
       }
     } catch {
-      el.drawerMsg.dataset.tone = "error";
-      el.drawerMsg.textContent = "调用服务端写入失败";
-      el.drawerMsg.hidden = false;
+      if (sessionId === state.editorSessionId) {
+        el.drawerMsg.dataset.tone = "error";
+        el.drawerMsg.textContent = "调用服务端写入失败";
+        el.drawerMsg.hidden = false;
+      }
     } finally {
+      state.savingPersonal = false;
       el.drawerSave.disabled = false;
     }
   });

@@ -16,19 +16,94 @@ DEFAULT_REFS_DIR = Path(__file__).resolve().parent.parent / "references"
 CATALOG_FILENAME = "catalog.json"
 
 
+def validate_catalog(data: object) -> list[str]:
+    """Return human-readable schema errors for a catalog.json object."""
+    if not isinstance(data, dict):
+        return ["catalog root must be a JSON object"]
+    errors: list[str] = []
+
+    for key in ("personal_file", "personal_slug"):
+        val = data.get(key)
+        if not isinstance(val, str) or not val.strip():
+            errors.append(f"'{key}' must be a non-empty string")
+
+    min_rows = data.get("min_domain_rows")
+    if isinstance(min_rows, bool) or not isinstance(min_rows, int) or min_rows <= 0:
+        errors.append("'min_domain_rows' must be a positive integer")
+
+    domains = data.get("domains")
+    if not isinstance(domains, list) or not domains:
+        errors.append("'domains' must be a non-empty list")
+    else:
+        for idx, item in enumerate(domains):
+            if not isinstance(item, dict):
+                errors.append(f"domains[{idx}] must be an object")
+                continue
+            for field in ("slug", "file", "label", "shortLabel"):
+                val = item.get(field)
+                if not isinstance(val, str) or not val.strip():
+                    errors.append(f"domains[{idx}].{field} must be a non-empty string")
+
+    verbs = data.get("steering_verbs")
+    if not isinstance(verbs, list):
+        errors.append("'steering_verbs' must be a list")
+    else:
+        for idx, item in enumerate(verbs):
+            if not isinstance(item, dict):
+                errors.append(f"steering_verbs[{idx}] must be an object")
+                continue
+            for field in ("id", "verb", "group", "action", "avoid"):
+                val = item.get(field)
+                if not isinstance(val, str) or not val.strip():
+                    errors.append(f"steering_verbs[{idx}].{field} must be a non-empty string")
+
+    for key in ("banned_buzzwords", "soft_fluff_phrases"):
+        val = data.get(key)
+        if not isinstance(val, list) or not all(isinstance(x, str) and x for x in val):
+            errors.append(f"'{key}' must be a list of non-empty strings")
+
+    return errors
+
+
+_FALLBACK_CATALOG: dict = {
+    "personal_file": "personal-lexicon.md",
+    "personal_slug": "personal-lexicon",
+    "min_domain_rows": 10,
+    "domains": [],
+    "steering_verbs": [],
+    "banned_buzzwords": [],
+    "soft_fluff_phrases": [],
+}
+
+
 def load_catalog(refs_dir: Path | None = None, *, strict: bool = False) -> dict:
-    """Load catalog.json from refs_dir, falling back to the repository canonical copy."""
+    """Load and validate catalog.json from refs_dir, falling back to the canonical copy."""
     if refs_dir is not None:
         candidate = refs_dir / CATALOG_FILENAME
         if candidate.is_file():
-            return json.loads(candidate.read_text(encoding="utf-8"))
+            data = json.loads(candidate.read_text(encoding="utf-8"))
+            schema_errors = validate_catalog(data)
+            if schema_errors:
+                raise ValueError(f"invalid {CATALOG_FILENAME}: " + "; ".join(schema_errors))
+            return data
         if strict:
             raise FileNotFoundError(f"MISSING {CATALOG_FILENAME} in {refs_dir}")
     canonical = DEFAULT_REFS_DIR / CATALOG_FILENAME
-    return json.loads(canonical.read_text(encoding="utf-8"))
+    data = json.loads(canonical.read_text(encoding="utf-8"))
+    schema_errors = validate_catalog(data)
+    if schema_errors:
+        raise ValueError(f"invalid {CATALOG_FILENAME}: " + "; ".join(schema_errors))
+    return data
 
 
-_DEFAULT_CATALOG = load_catalog(DEFAULT_REFS_DIR, strict=True)
+def _load_default_catalog_safe() -> dict:
+    try:
+        return load_catalog(DEFAULT_REFS_DIR, strict=True)
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, ValueError):
+        return _FALLBACK_CATALOG
+
+
+_DEFAULT_CATALOG = _load_default_catalog_safe()
 PERSONAL_LEXICON: str = _DEFAULT_CATALOG["personal_file"]
 PERSONAL_SLUG: str = _DEFAULT_CATALOG["personal_slug"]
 DOMAINS: tuple[dict, ...] = tuple(_DEFAULT_CATALOG["domains"])
@@ -127,6 +202,31 @@ def split_md_row(line: str) -> list[str] | None:
 def is_separator_row(line: str) -> bool:
     stripped = line.strip()
     return bool(SEP_ROW_RE.match(stripped)) and "-" in stripped
+
+
+def insert_table_row(content: str, new_row: str) -> str:
+    """Insert new_row right after the last Markdown table row, preserving any footer text."""
+    lines = content.splitlines()
+    last_table_idx = -1
+    for idx, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith("|") and (is_separator_row(stripped) or split_md_row(stripped) is not None):
+            last_table_idx = idx
+    if last_table_idx >= 0:
+        lines.insert(last_table_idx + 1, new_row)
+        return "\n".join(lines) + "\n"
+    prefix = "" if (not content or content.endswith("\n")) else "\n"
+    return content + prefix + new_row + "\n"
+
+
+def is_valid_iso_date(date_str: str) -> bool:
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date_str):
+        return False
+    try:
+        dt.date.fromisoformat(date_str)
+    except ValueError:
+        return False
+    return True
 
 
 def iter_table_data_rows(path: Path) -> list[tuple[int, str, list[str]]]:
@@ -334,7 +434,11 @@ def cmd_search(
     as_json: bool = False,
     as_envelope: bool = False,
 ) -> int:
-    catalog = load_catalog(refs_dir)
+    try:
+        catalog = load_catalog(refs_dir)
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
     personal_file = catalog["personal_file"]
     personal_slug = catalog["personal_slug"]
     domain_by_file = {d["file"]: d for d in catalog["domains"]}
@@ -409,11 +513,11 @@ def cmd_search(
             )
 
     matches.sort(key=lambda m: (-m["score"], m["file"], m["line"]))
+    ambiguity_hint, distinct_domains = compute_ambiguity_hint(matches)
     if limit and limit > 0:
         matches = matches[:limit]
 
     matched_verbs = match_steering_verbs(query, catalog["steering_verbs"])
-    ambiguity_hint, distinct_domains = compute_ambiguity_hint(matches)
 
     if as_envelope:
         envelope = {
@@ -451,7 +555,11 @@ def cmd_append(
     date_str: str | None,
     upsert: bool = False,
 ) -> int:
-    catalog = load_catalog(refs_dir)
+    try:
+        catalog = load_catalog(refs_dir)
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
     personal_file = catalog["personal_file"]
     valid_slugs = {d["slug"] for d in catalog["domains"]} | {"general"}
     buzzwords = tuple(catalog["banned_buzzwords"])
@@ -482,6 +590,9 @@ def cmd_append(
             )
             return 1
 
+    if date_str is not None and not is_valid_iso_date(date_str):
+        print(f"Error: invalid --date '{date_str}'. Expected YYYY-MM-DD.", file=sys.stderr)
+        return 1
     entry_date = date_str or dt.date.today().isoformat()
     personal_path = refs_dir / personal_file
     if not personal_path.is_file():
@@ -520,8 +631,7 @@ def cmd_append(
                     return 1
 
     existing_text = personal_path.read_text(encoding="utf-8")
-    prefix = "" if existing_text.endswith("\n") else "\n"
-    atomic_write_text(personal_path, existing_text + prefix + new_row + "\n")
+    atomic_write_text(personal_path, insert_table_row(existing_text, new_row))
 
     print(f"Appended to {personal_file}: {unescape_cell(clean_goblin)} -> {unescape_cell(clean_term)}")
     return 0
@@ -533,7 +643,11 @@ def cmd_delete(
     goblin: str | None = None,
     term: str | None = None,
 ) -> int:
-    catalog = load_catalog(refs_dir)
+    try:
+        catalog = load_catalog(refs_dir)
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
     personal_file = catalog["personal_file"]
     personal_path = refs_dir / personal_file
     if not personal_path.is_file():
@@ -549,8 +663,20 @@ def cmd_delete(
     removed_label = ""
 
     if line_no is not None:
+        g_key = sanitize_cell(goblin).lower() if goblin else None
+        t_key = sanitize_cell(term).lower() if term else None
         for r_line, _raw, cells in rows:
             if r_line == line_no:
+                if g_key is not None:
+                    row_g = cells[2].strip().lower() if len(cells) >= 3 else ""
+                    if row_g != g_key:
+                        print("Error: entry at specified --line does not match --goblin (stale line).", file=sys.stderr)
+                        return 1
+                if t_key is not None:
+                    row_t = cells[3].strip().lower() if len(cells) >= 4 else ""
+                    if row_t != t_key:
+                        print("Error: entry at specified --line does not match --term (stale line).", file=sys.stderr)
+                        return 1
                 target_line = r_line
                 removed_label = f"L{r_line}" + (f" ({unescape_cell(cells[2])})" if len(cells) >= 3 else "")
                 break
@@ -587,8 +713,8 @@ def cmd_check(refs_dir: Path, sync_dir: Path | None = None) -> int:
     else:
         try:
             catalog = load_catalog(refs_dir, strict=True)
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
-            errors.append(f"{CATALOG_FILENAME}: invalid JSON ({exc})")
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
+            errors.append(f"{CATALOG_FILENAME}: invalid catalog ({exc})")
             catalog = _DEFAULT_CATALOG
 
     expected_domains = [d["file"] for d in catalog["domains"]]
@@ -645,7 +771,7 @@ def cmd_check(refs_dir: Path, sync_dir: Path | None = None) -> int:
         except UnicodeDecodeError as exc:
             errors.append(f"{personal_file}: invalid UTF-8 ({exc})")
             text = ""
-        if "| --- |" not in text and "|---|" not in text:
+        if not any(is_separator_row(line) for line in text.splitlines()):
             errors.append(f"{personal_file}: missing Markdown table header separator")
         else:
             personal_rows = iter_table_data_rows(personal_path)
@@ -762,7 +888,18 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _configure_stdio_utf8() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8")
+            except (OSError, ValueError):
+                pass
+
+
 def main(argv: list[str] | None = None) -> int:
+    _configure_stdio_utf8()
     parser = build_parser()
     args = parser.parse_args(argv)
     refs_dir = args.refs_dir.resolve()

@@ -6,13 +6,11 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-const PLUGIN_DIR = path.join(os.homedir(), ".gemini", "config", "plugins", "goblin-translator");
-const SERVER_BIN = path.join(PLUGIN_DIR, "bin", "server.mjs");
-const UI_HTML = path.join(PLUGIN_DIR, "ui", "app.html");
-const CANONICAL_SKILL_DIR = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../.."
-);
+const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const DIST_DIR = path.join(PLUGIN_ROOT, "dist");
+const SERVER_BIN = process.env.GOBLIN_TRANSLATOR_SERVER_BIN || path.join(DIST_DIR, "bin", "server.mjs");
+const UI_HTML = process.env.GOBLIN_TRANSLATOR_UI_HTML || path.join(DIST_DIR, "ui", "app.html");
+const CANONICAL_SKILL_DIR = path.resolve(PLUGIN_ROOT, "..");
 
 function createTempSkillCopy() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "goblin-translator-test-"));
@@ -155,6 +153,21 @@ test("goblin-translator MCP App end-to-end protocol, CSP, in-memory search and p
     assert.ok(f1.has("audio-sound-mix.md"));
     assert.equal(s1.structuredContent.ambiguityHint, "high");
 
+    // Ambiguity must be computed before limit slicing.
+    const s1Limited = await client.request("tools/call", {
+      name: "goblin_translator_search",
+      arguments: { query: "发闷", limit: 1 },
+    });
+    assert.equal(s1Limited.structuredContent.hits.length, 1);
+    assert.equal(s1Limited.structuredContent.ambiguityHint, "high");
+
+    // Unknown domain must return empty instead of falling back to full-library scan.
+    const sUnknown = await client.request("tools/call", {
+      name: "goblin_translator_search",
+      arguments: { query: "发闷", domain: "non-existent-domain" },
+    });
+    assert.equal(sUnknown.structuredContent.hits.length, 0);
+
     const sv = await client.request("tools/call", {
       name: "goblin_translator_search",
       arguments: { query: "左移校验" },
@@ -261,6 +274,80 @@ test("goblin-translator MCP App end-to-end protocol, CSP, in-memory search and p
     });
     assert.equal(deleted.structuredContent.ok, true);
     assert.equal(deleted.structuredContent.personalEntries.length, 0);
+
+    // 8. Identity-safe edit (rename/collision/general) & stale-line delete guard
+    const aRes = await client.request("tools/call", {
+      name: "goblin_translator_append_personal",
+      arguments: { goblin: "条目甲", term: "术语甲 (Term A)", domain: "general", note: "A" },
+    });
+    const bRes = await client.request("tools/call", {
+      name: "goblin_translator_append_personal",
+      arguments: { goblin: "条目乙", term: "术语乙 (Term B)", domain: "ui-visual-design", note: "B" },
+    });
+    const cRes = await client.request("tools/call", {
+      name: "goblin_translator_append_personal",
+      arguments: { goblin: "条目丙", term: "术语丙 (Term C)", domain: "software-architecture", note: "C" },
+    });
+    assert.equal(aRes.structuredContent.ok, true);
+    assert.equal(bRes.structuredContent.ok, true);
+    assert.equal(cRes.structuredContent.ok, true);
+    const entryA = aRes.structuredContent.personalEntries.find((e) => e.goblin === "条目甲");
+    const entryB = bRes.structuredContent.personalEntries.find((e) => e.goblin === "条目乙");
+    const staleBLine = bRes.structuredContent.personalEntries.find((e) => e.goblin === "条目甲").line + 1;
+
+    // Renaming A to collide exactly with B must be rejected without overwriting B.
+    const collide = await client.request("tools/call", {
+      name: "goblin_translator_append_personal",
+      arguments: {
+        goblin: "条目乙",
+        term: "术语乙 (Term B)",
+        domain: "general",
+        note: "clash",
+        upsert: true,
+        originalLine: entryA.line,
+        originalGoblin: entryA.goblin,
+        originalTerm: entryA.term,
+      },
+    });
+    assert.equal(collide.structuredContent.ok, false);
+    assert.equal(collide.structuredContent.personalEntries.length, 3);
+
+    // Renaming A to a fresh goblin updates A in place and preserves B & general domain.
+    const renameOk = await client.request("tools/call", {
+      name: "goblin_translator_append_personal",
+      arguments: {
+        goblin: "条目甲改",
+        term: "术语甲改 (Term A2)",
+        domain: "general",
+        note: "A2",
+        upsert: true,
+        originalLine: entryA.line,
+        originalGoblin: entryA.goblin,
+        originalTerm: entryA.term,
+      },
+    });
+    assert.equal(renameOk.structuredContent.ok, true);
+    assert.equal(renameOk.structuredContent.updated, true);
+    assert.equal(renameOk.structuredContent.personalEntries.length, 3);
+    const renamedA = renameOk.structuredContent.personalEntries.find((e) => e.goblin === "条目甲改");
+    assert.ok(renamedA);
+    assert.equal(renamedA.domain, "general");
+    assert.ok(renameOk.structuredContent.personalEntries.some((e) => e.goblin === "条目乙" && e.term === "术语乙 (Term B)"));
+
+    // Delete A, then try deleting B using stale line number (now pointing to C) -> must be rejected.
+    const delA = await client.request("tools/call", {
+      name: "goblin_translator_delete_personal",
+      arguments: { line: renamedA.line, goblin: renamedA.goblin, term: renamedA.term },
+    });
+    assert.equal(delA.structuredContent.ok, true);
+
+    const staleDel = await client.request("tools/call", {
+      name: "goblin_translator_delete_personal",
+      arguments: { line: staleBLine, goblin: entryB.goblin, term: entryB.term },
+    });
+    assert.equal(staleDel.structuredContent.ok, false);
+    assert.equal(staleDel.structuredContent.personalEntries.length, 2);
+    assert.ok(staleDel.structuredContent.personalEntries.some((e) => e.goblin === "条目丙"));
   } finally {
     await client.close();
     fs.rmSync(tmpSkillDir, { recursive: true, force: true });

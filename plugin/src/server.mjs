@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { BANNED_BUZZWORDS, DOMAINS, PERSONAL_SLUG, STEERING_VERBS } from "./domains.mjs";
 import { createLexiconBridge, DEFAULT_SKILL_DIR } from "./lexicon-bridge.mjs";
 
 const APP_URI = "ui://goblin-translator/app.html";
@@ -82,6 +81,7 @@ function createServer({ uiHtmlPath, skillDir }) {
     async (args = {}) => {
       const initialQuery = typeof args.query === "string" ? args.query.trim() : "";
       const initialDomain = typeof args.domain === "string" ? args.domain.trim() : "";
+      const catalog = bridge.getCatalog();
       const searchRes = bridge.searchLexicon({
         query: initialQuery,
         domain: initialDomain,
@@ -90,7 +90,7 @@ function createServer({ uiHtmlPath, skillDir }) {
       const personalEntries = bridge.listPersonal();
       const summary = initialQuery
         ? `已打开哥布林语翻译器，检索「${initialQuery}」命中 ${searchRes.hits.length} 条映射。`
-        : `已打开哥布林语翻译器（${DOMAINS.length} 个领域、${searchRes.totalMappings} 条映射、${STEERING_VERBS.length} 个短动词、${personalEntries.length} 条个人词典）。`;
+        : `已打开哥布林语翻译器（${catalog.domains.length} 个领域、${searchRes.totalMappings} 条映射、${catalog.steeringVerbs.length} 个短动词、${personalEntries.length} 条个人词典）。`;
 
       return {
         content: [{ type: "text", text: summary }],
@@ -101,12 +101,12 @@ function createServer({ uiHtmlPath, skillDir }) {
           totalMappings: searchRes.totalMappings,
           ambiguityHint: searchRes.ambiguityHint,
           matchedVerbs: searchRes.matchedVerbs,
-          bannedBuzzwords: BANNED_BUZZWORDS,
+          bannedBuzzwords: catalog.bannedBuzzwords,
           domains: [
-            { slug: PERSONAL_SLUG, file: "personal-lexicon.md", label: "个人词典", shortLabel: "个人词典" },
-            ...DOMAINS,
+            { slug: catalog.personalSlug, file: catalog.personalFile, label: "个人词典", shortLabel: "个人词典" },
+            ...catalog.domains,
           ],
-          verbs: STEERING_VERBS,
+          verbs: catalog.steeringVerbs,
           personalEntries,
           hits: searchRes.hits,
         },
@@ -156,6 +156,9 @@ function createServer({ uiHtmlPath, skillDir }) {
         domain: z.string(),
         note: z.string().optional(),
         upsert: z.boolean().optional(),
+        originalLine: z.number().int().optional(),
+        originalGoblin: z.string().optional(),
+        originalTerm: z.string().optional(),
       },
       _meta: { ui: { visibility: ["app"] } },
     },

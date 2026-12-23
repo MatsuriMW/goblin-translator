@@ -1,11 +1,12 @@
 {
   "name": "goblin-translator",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "哥布林语翻译器：Antigravity MCP App side-pane plugin backed by the canonical goblin-translator skill lexicon.",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "install:plugin": "node scripts/build.mjs --install",
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {

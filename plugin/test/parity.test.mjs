@@ -22,7 +22,11 @@ test("Python lexicon.py and JS search-engine produce identical results on all re
     const pyOut = execFileSync(
       pythonBin,
       [LEXICON_SCRIPT, "search", item.query, "--limit", "8", "--envelope"],
-      { encoding: "utf8", windowsHide: true }
+      {
+        encoding: "utf8",
+        windowsHide: true,
+        env: { ...process.env, PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8" },
+      }
     );
     const pyEnv = JSON.parse(pyOut);
     const jsRes = bridge.searchLexicon({ query: item.query, limit: 8 });

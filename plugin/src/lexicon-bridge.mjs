@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -9,6 +10,7 @@ import {
   DOMAINS,
   PERSONAL_FILE,
   PERSONAL_SLUG,
+  SOFT_FLUFF_PHRASES,
   STEERING_VERBS,
   VALID_DOMAIN_SLUGS,
 } from "./domains.mjs";
@@ -19,7 +21,9 @@ import {
   parseTableDataRows,
   sanitizeCell,
   scoreRow,
+  SEP_ROW_RE,
   splitHumanAndAi,
+  splitMarkdownRowRaw,
   stripColloquial,
 } from "./search-engine.mjs";
 
@@ -47,12 +51,81 @@ export function resolveDefaultSkillDir() {
 
 export const DEFAULT_SKILL_DIR = resolveDefaultSkillDir();
 
+const FALLBACK_CATALOG = {
+  personalFile: PERSONAL_FILE,
+  personalSlug: PERSONAL_SLUG,
+  domains: DOMAINS,
+  domainByFile: DOMAIN_BY_FILE,
+  domainBySlug: DOMAIN_BY_SLUG,
+  validDomainSlugs: VALID_DOMAIN_SLUGS,
+  steeringVerbs: STEERING_VERBS,
+  bannedBuzzwords: BANNED_BUZZWORDS,
+  softFluffPhrases: SOFT_FLUFF_PHRASES,
+};
+
+function isNonEmptyString(value) {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function loadCatalogFromRefs(refsDir) {
+  const catalogPath = path.join(refsDir, "catalog.json");
+  if (!fs.existsSync(catalogPath)) return FALLBACK_CATALOG;
+  try {
+    const raw = JSON.parse(fs.readFileSync(catalogPath, "utf8"));
+    if (
+      !raw ||
+      typeof raw !== "object" ||
+      !isNonEmptyString(raw.personal_file) ||
+      !isNonEmptyString(raw.personal_slug) ||
+      !Array.isArray(raw.domains) ||
+      raw.domains.length === 0 ||
+      !Array.isArray(raw.steering_verbs) ||
+      !Array.isArray(raw.banned_buzzwords)
+    ) {
+      return FALLBACK_CATALOG;
+    }
+    const domains = raw.domains;
+    return {
+      personalFile: raw.personal_file,
+      personalSlug: raw.personal_slug,
+      domains,
+      domainByFile: new Map(domains.map((d) => [d.file, d])),
+      domainBySlug: new Map(domains.map((d) => [d.slug, d])),
+      validDomainSlugs: new Set(domains.map((d) => d.slug)),
+      steeringVerbs: raw.steering_verbs,
+      bannedBuzzwords: raw.banned_buzzwords,
+      softFluffPhrases: Array.isArray(raw.soft_fluff_phrases)
+        ? raw.soft_fluff_phrases
+        : SOFT_FLUFF_PHRASES,
+    };
+  } catch {
+    return FALLBACK_CATALOG;
+  }
+}
+
 function atomicWriteUtf8(filePath, content) {
   const dir = path.dirname(filePath);
-  const tmpPath = path.join(dir, `.${path.basename(filePath)}.${process.pid}.${Date.now()}.tmp`);
+  const nonce = crypto.randomBytes(4).toString("hex");
+  const tmpPath = path.join(
+    dir,
+    `.${path.basename(filePath)}.${process.pid}.${Date.now()}.${nonce}.tmp`
+  );
   try {
     fs.writeFileSync(tmpPath, content, "utf8");
-    fs.renameSync(tmpPath, filePath);
+    const maxAttempts = process.platform === "win32" ? 3 : 1;
+    let lastErr = null;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      try {
+        fs.renameSync(tmpPath, filePath);
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err;
+        const retryable = err?.code === "EPERM" || err?.code === "EACCES";
+        if (!retryable || attempt === maxAttempts - 1) throw err;
+      }
+    }
+    if (lastErr) throw lastErr;
   } catch (err) {
     try {
       if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
@@ -63,21 +136,46 @@ function atomicWriteUtf8(filePath, content) {
   }
 }
 
-function rowToHit({ file, line, raw, cells, tier, score }) {
-  const isPersonal = file === PERSONAL_FILE;
+function insertTableRow(content, newRow) {
+  const lines = String(content ?? "").split(/\r?\n/);
+  let lastTableIdx = -1;
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = lines[i].trim();
+    if (
+      trimmed.startsWith("|") &&
+      ((SEP_ROW_RE.test(trimmed) && trimmed.includes("-")) || splitMarkdownRowRaw(trimmed) !== null)
+    ) {
+      lastTableIdx = i;
+    }
+  }
+  if (lastTableIdx >= 0) {
+    lines.splice(lastTableIdx + 1, 0, newRow);
+    return `${lines.join("\n").replace(/\n*$/, "")}\n`;
+  }
+  const base = String(content ?? "");
+  const prefix = !base || base.endsWith("\n") ? "" : "\n";
+  return `${base}${prefix}${newRow}\n`;
+}
+
+function makePersonalId(domainRaw, goblin, terms) {
+  return `personal:${encodeURIComponent(domainRaw)}:${encodeURIComponent(goblin)}:${encodeURIComponent(terms)}`;
+}
+
+function rowToHit({ file, line, raw, cells, tier, score }, catalog = FALLBACK_CATALOG) {
+  const isPersonal = file === catalog.personalFile;
   if (isPersonal) {
     const date = cells[0] || "";
-    const domainRaw = cells[1] || PERSONAL_SLUG;
+    const domainRaw = cells[1] || catalog.personalSlug;
     const goblin = cells[2] || "";
     const terms = cells[3] || "";
     const note = cells[4] || "";
-    const matchedDomain = DOMAIN_BY_SLUG.get(domainRaw);
+    const matchedDomain = catalog.domainBySlug.get(domainRaw);
     return {
-      id: `${file}:L${line}`,
+      id: makePersonalId(domainRaw, goblin, terms),
       tier: tier || "exact",
       score: score ?? 125,
       file,
-      domainSlug: matchedDomain ? matchedDomain.slug : PERSONAL_SLUG,
+      domainSlug: matchedDomain ? matchedDomain.slug : catalog.personalSlug,
       domainLabel: matchedDomain ? `个人 · ${matchedDomain.shortLabel}` : "个人词典",
       domainRaw,
       line,
@@ -91,7 +189,7 @@ function rowToHit({ file, line, raw, cells, tier, score }) {
     };
   }
 
-  const domain = DOMAIN_BY_FILE.get(file);
+  const domain = catalog.domainByFile.get(file);
   const { humanPhrase, aiPhrase } = splitHumanAndAi(cells[3] || "");
   return {
     id: `${file}:L${line}`,
@@ -129,9 +227,13 @@ export function createLexiconBridge({ skillDir = DEFAULT_SKILL_DIR } = {}) {
     return fs.readFileSync(target, "utf8");
   }
 
-  function countTotalMappings() {
+  function getCatalog() {
+    return loadCatalogFromRefs(refsDir);
+  }
+
+  function countTotalMappings(catalog = getCatalog()) {
     let total = 0;
-    for (const domain of DOMAINS) {
+    for (const domain of catalog.domains) {
       const content = readFileIfExists(domain.file);
       if (!content) continue;
       total += parseTableDataRows(content).filter((r) => r.cells.length === 4).length;
@@ -139,12 +241,13 @@ export function createLexiconBridge({ skillDir = DEFAULT_SKILL_DIR } = {}) {
     return total;
   }
 
-  function listPersonal() {
-    const content = readFileIfExists(PERSONAL_FILE);
+  function listPersonal(catalog = getCatalog()) {
+    const content = readFileIfExists(catalog.personalFile);
     if (!content) return [];
     return parseTableDataRows(content)
       .filter((r) => r.cells.length >= 4)
       .map((r) => ({
+        id: makePersonalId(r.cells[1] || catalog.personalSlug, r.cells[2] || "", r.cells[3] || ""),
         line: r.line,
         date: r.cells[0] || "",
         domain: r.cells[1] || "",
@@ -155,14 +258,14 @@ export function createLexiconBridge({ skillDir = DEFAULT_SKILL_DIR } = {}) {
       .reverse();
   }
 
-  function browseLexicon(domainSlug, limit = 24) {
+  function browseLexicon(domainSlug, limit = 24, catalog = getCatalog()) {
     const hits = [];
-    if (domainSlug === PERSONAL_SLUG) {
-      const content = readFileIfExists(PERSONAL_FILE);
+    if (domainSlug === catalog.personalSlug) {
+      const content = readFileIfExists(catalog.personalFile);
       if (content) {
         for (const row of parseTableDataRows(content).reverse()) {
           if (row.cells.length >= 4) {
-            hits.push(rowToHit({ file: PERSONAL_FILE, ...row, tier: "personal", score: 125 }));
+            hits.push(rowToHit({ file: catalog.personalFile, ...row, tier: "personal", score: 125 }, catalog));
           }
         }
       }
@@ -170,34 +273,34 @@ export function createLexiconBridge({ skillDir = DEFAULT_SKILL_DIR } = {}) {
     }
 
     if (domainSlug) {
-      const domain = DOMAIN_BY_SLUG.get(domainSlug);
+      const domain = catalog.domainBySlug.get(domainSlug);
       if (!domain) return [];
       const content = readFileIfExists(domain.file);
       if (!content) return [];
       for (const row of parseTableDataRows(content)) {
         if (row.cells.length === 4) {
-          hits.push(rowToHit({ file: domain.file, ...row, tier: "browse", score: 60 }));
+          hits.push(rowToHit({ file: domain.file, ...row, tier: "browse", score: 60 }, catalog));
         }
       }
       return hits.slice(0, limit);
     }
 
     // Default overview: all personal entries first, then 2 top rows per domain.
-    const personalContent = readFileIfExists(PERSONAL_FILE);
+    const personalContent = readFileIfExists(catalog.personalFile);
     if (personalContent) {
       for (const row of parseTableDataRows(personalContent).reverse()) {
         if (row.cells.length >= 4) {
-          hits.push(rowToHit({ file: PERSONAL_FILE, ...row, tier: "personal", score: 125 }));
+          hits.push(rowToHit({ file: catalog.personalFile, ...row, tier: "personal", score: 125 }, catalog));
         }
       }
     }
-    for (const domain of DOMAINS) {
+    for (const domain of catalog.domains) {
       const content = readFileIfExists(domain.file);
       if (!content) continue;
       const rows = parseTableDataRows(content).slice(0, 2);
       for (const row of rows) {
         if (row.cells.length === 4) {
-          hits.push(rowToHit({ file: domain.file, ...row, tier: "browse", score: 50 }));
+          hits.push(rowToHit({ file: domain.file, ...row, tier: "browse", score: 50 }, catalog));
         }
       }
     }
@@ -205,14 +308,15 @@ export function createLexiconBridge({ skillDir = DEFAULT_SKILL_DIR } = {}) {
   }
 
   function searchLexicon({ query = "", domain = "", limit = 12 } = {}) {
+    const catalog = getCatalog();
     const cleanQuery = String(query ?? "").trim();
     const cleanDomain = String(domain ?? "").trim();
     const safeLimit = Math.max(1, Math.min(40, Number(limit) || 12));
-    const totalMappings = countTotalMappings();
+    const totalMappings = countTotalMappings(catalog);
 
     if (!cleanQuery) {
       return {
-        hits: browseLexicon(cleanDomain, cleanDomain ? 24 : 20),
+        hits: browseLexicon(cleanDomain, cleanDomain ? 24 : 20, catalog),
         totalMappings,
         ambiguityHint: "none",
         distinctDomains: [],
@@ -227,10 +331,18 @@ export function createLexiconBridge({ skillDir = DEFAULT_SKILL_DIR } = {}) {
     const stems = rawTokens.map(stripColloquial);
 
     let files = [];
-    if (cleanDomain === PERSONAL_SLUG) {
-      files = [PERSONAL_FILE];
-    } else if (cleanDomain && DOMAIN_BY_SLUG.has(cleanDomain)) {
-      files = [DOMAIN_BY_SLUG.get(cleanDomain).file, PERSONAL_FILE];
+    if (cleanDomain === catalog.personalSlug) {
+      files = [catalog.personalFile];
+    } else if (cleanDomain && catalog.domainBySlug.has(cleanDomain)) {
+      files = [catalog.domainBySlug.get(cleanDomain).file, catalog.personalFile];
+    } else if (cleanDomain) {
+      return {
+        hits: [],
+        totalMappings,
+        ambiguityHint: "none",
+        distinctDomains: [],
+        matchedVerbs: [],
+      };
     } else {
       files = fs.existsSync(refsDir)
         ? fs.readdirSync(refsDir).filter((f) => f.endsWith(".md")).sort()
@@ -241,19 +353,22 @@ export function createLexiconBridge({ skillDir = DEFAULT_SKILL_DIR } = {}) {
     for (const filename of files) {
       const content = readFileIfExists(filename);
       if (!content) continue;
-      const isPersonal = filename === PERSONAL_FILE;
+      const isPersonal = filename === catalog.personalFile;
       for (const row of parseTableDataRows(content)) {
         const res = scoreRow(rawTokens, stems, row.raw, row.rawCells, isPersonal);
         if (!res) continue;
         matches.push(
-          rowToHit({
-            file: filename,
-            line: row.line,
-            raw: row.raw,
-            cells: row.cells,
-            tier: res.tier,
-            score: res.score,
-          })
+          rowToHit(
+            {
+              file: filename,
+              line: row.line,
+              raw: row.raw,
+              cells: row.cells,
+              tier: res.tier,
+              score: res.score,
+            },
+            catalog
+          )
         );
       }
     }
@@ -265,9 +380,9 @@ export function createLexiconBridge({ skillDir = DEFAULT_SKILL_DIR } = {}) {
       return a.line - b.line;
     });
 
+    const { ambiguityHint, distinctDomains } = computeAmbiguityHint(matches);
     const limited = matches.slice(0, safeLimit);
-    const { ambiguityHint, distinctDomains } = computeAmbiguityHint(limited);
-    const matchedVerbs = matchSteeringVerbs(cleanQuery, STEERING_VERBS);
+    const matchedVerbs = matchSteeringVerbs(cleanQuery, catalog.steeringVerbs);
 
     return {
       hits: limited,
@@ -278,7 +393,17 @@ export function createLexiconBridge({ skillDir = DEFAULT_SKILL_DIR } = {}) {
     };
   }
 
-  function appendPersonal({ goblin, term, domain, note = "-", upsert = false }) {
+  function appendPersonal({
+    goblin,
+    term,
+    domain,
+    note = "-",
+    upsert = false,
+    originalLine,
+    originalGoblin,
+    originalTerm,
+  }) {
+    const catalog = getCatalog();
     const cleanGoblin = sanitizeCell(goblin);
     const cleanTerm = sanitizeCell(term);
     const cleanDomain = sanitizeCell(domain) || "general";
@@ -288,16 +413,16 @@ export function createLexiconBridge({ skillDir = DEFAULT_SKILL_DIR } = {}) {
       return {
         ok: false,
         message: "请填写「我的原话」和「精准术语」。",
-        personalEntries: listPersonal(),
+        personalEntries: listPersonal(catalog),
       };
     }
 
-    const allowed = new Set([...VALID_DOMAIN_SLUGS, "general"]);
+    const allowed = new Set([...catalog.validDomainSlugs, "general"]);
     if (!allowed.has(cleanDomain)) {
       return {
         ok: false,
         message: `无效领域 '${cleanDomain}'。可选：${[...allowed].sort().join(", ")}。`,
-        personalEntries: listPersonal(),
+        personalEntries: listPersonal(catalog),
       };
     }
 
@@ -305,21 +430,21 @@ export function createLexiconBridge({ skillDir = DEFAULT_SKILL_DIR } = {}) {
       ["精准术语", cleanTerm],
       ["区分锚点", cleanNote],
     ]) {
-      const banned = findBannedBuzzword(value, BANNED_BUZZWORDS);
+      const banned = findBannedBuzzword(value, catalog.bannedBuzzwords);
       if (banned) {
         return {
           ok: false,
           message: `${label}包含禁用黑话「${banned}」，请替换为精准概念。`,
-          personalEntries: listPersonal(),
+          personalEntries: listPersonal(catalog),
         };
       }
     }
 
-    const personalPath = path.join(refsDir, PERSONAL_FILE);
+    const personalPath = path.join(refsDir, catalog.personalFile);
     if (!fs.existsSync(personalPath)) {
       return {
         ok: false,
-        message: `缺少 ${PERSONAL_FILE}`,
+        message: `缺少 ${catalog.personalFile}`,
         personalEntries: [],
       };
     }
@@ -330,6 +455,84 @@ export function createLexiconBridge({ skillDir = DEFAULT_SKILL_DIR } = {}) {
     const newRow = `| ${entryDate} | ${cleanDomain} | ${cleanGoblin} | ${cleanTerm} | ${cleanNote} |`;
     const gKey = cleanGoblin.toLowerCase();
     const pairKey = `${gKey}\u0000${cleanTerm.toLowerCase()}`;
+    const hasOriginalIdentity =
+      typeof originalGoblin === "string" && sanitizeCell(originalGoblin).length > 0;
+
+    if (upsert && hasOriginalIdentity) {
+      const origGKey = sanitizeCell(originalGoblin).toLowerCase();
+      const origTKey =
+        typeof originalTerm === "string" && sanitizeCell(originalTerm).length > 0
+          ? sanitizeCell(originalTerm).toLowerCase()
+          : null;
+      const hasOrigLine = Number.isInteger(originalLine) && originalLine > 0;
+
+      let targetRow = null;
+      if (hasOrigLine) {
+        const byLine = existingRows.find((r) => r.line === originalLine);
+        if (
+          byLine &&
+          byLine.rawCells.length >= 4 &&
+          byLine.rawCells[2].toLowerCase() === origGKey &&
+          (origTKey === null || byLine.rawCells[3].toLowerCase() === origTKey)
+        ) {
+          targetRow = byLine;
+        }
+      }
+      if (!targetRow) {
+        const candidates = existingRows.filter(
+          (r) =>
+            r.rawCells.length >= 4 &&
+            r.rawCells[2].toLowerCase() === origGKey &&
+            (origTKey === null || r.rawCells[3].toLowerCase() === origTKey)
+        );
+        if (candidates.length === 1) {
+          targetRow = candidates[0];
+        }
+      }
+      if (!targetRow) {
+        return {
+          ok: false,
+          message: "原词条已变化或不存在，请刷新后重试。",
+          personalEntries: listPersonal(catalog),
+        };
+      }
+
+      const collision = existingRows.find(
+        (r) =>
+          r.line !== targetRow.line &&
+          r.rawCells.length >= 4 &&
+          `${r.rawCells[2].toLowerCase()}\u0000${r.rawCells[3].toLowerCase()}` === pairKey
+      );
+      if (collision) {
+        return {
+          ok: false,
+          message: `个人词典已存在相同映射：「${goblin.trim()}」→「${term.trim()}」。`,
+          personalEntries: listPersonal(catalog),
+        };
+      }
+
+      const lines = existingContent.split(/\r?\n/);
+      lines[targetRow.line - 1] = newRow;
+      atomicWriteUtf8(personalPath, `${lines.join("\n").replace(/\n*$/, "")}\n`);
+      const entry = rowToHit(
+        {
+          file: catalog.personalFile,
+          line: targetRow.line,
+          raw: newRow,
+          cells: [entryDate, cleanDomain, goblin.trim(), term.trim(), note.trim() || "-"],
+          tier: "personal",
+          score: 125,
+        },
+        catalog
+      );
+      return {
+        ok: true,
+        updated: true,
+        entry,
+        message: `已更新个人词典：${goblin.trim()} → ${term.trim()}`,
+        personalEntries: listPersonal(catalog),
+      };
+    }
 
     if (upsert) {
       const lines = existingContent.split(/\r?\n/);
@@ -342,13 +545,24 @@ export function createLexiconBridge({ skillDir = DEFAULT_SKILL_DIR } = {}) {
         }
       }
       if (updatedLine !== null) {
-        const nextText = lines.join("\n").replace(/\n*$/, "\n");
-        atomicWriteUtf8(personalPath, nextText);
+        atomicWriteUtf8(personalPath, `${lines.join("\n").replace(/\n*$/, "")}\n`);
+        const entry = rowToHit(
+          {
+            file: catalog.personalFile,
+            line: updatedLine,
+            raw: newRow,
+            cells: [entryDate, cleanDomain, goblin.trim(), term.trim(), note.trim() || "-"],
+            tier: "personal",
+            score: 125,
+          },
+          catalog
+        );
         return {
           ok: true,
           updated: true,
+          entry,
           message: `已更新个人词典：${goblin.trim()} → ${term.trim()}`,
-          personalEntries: listPersonal(),
+          personalEntries: listPersonal(catalog),
         };
       }
     } else {
@@ -359,29 +573,48 @@ export function createLexiconBridge({ skillDir = DEFAULT_SKILL_DIR } = {}) {
             return {
               ok: false,
               message: `个人词典已存在相同映射：「${goblin.trim()}」→「${term.trim()}」。`,
-              personalEntries: listPersonal(),
+              personalEntries: listPersonal(catalog),
             };
           }
         }
       }
     }
 
-    const prefix = existingContent.endsWith("\n") ? "" : "\n";
-    atomicWriteUtf8(personalPath, `${existingContent}${prefix}${newRow}\n`);
+    atomicWriteUtf8(personalPath, insertTableRow(existingContent, newRow));
+    const refreshed = listPersonal(catalog);
+    const createdLine = refreshed.find(
+      (e) =>
+        e.goblin === goblin.trim() &&
+        e.term === term.trim() &&
+        e.domain === cleanDomain
+    )?.line;
+    const entry = rowToHit(
+      {
+        file: catalog.personalFile,
+        line: createdLine || 0,
+        raw: newRow,
+        cells: [entryDate, cleanDomain, goblin.trim(), term.trim(), note.trim() || "-"],
+        tier: "personal",
+        score: 125,
+      },
+      catalog
+    );
     return {
       ok: true,
       updated: false,
+      entry,
       message: `已收入个人词典：${goblin.trim()} → ${term.trim()}`,
-      personalEntries: listPersonal(),
+      personalEntries: refreshed,
     };
   }
 
   function deletePersonal({ line, goblin, term } = {}) {
-    const personalPath = path.join(refsDir, PERSONAL_FILE);
+    const catalog = getCatalog();
+    const personalPath = path.join(refsDir, catalog.personalFile);
     if (!fs.existsSync(personalPath)) {
       return {
         ok: false,
-        message: `缺少 ${PERSONAL_FILE}`,
+        message: `缺少 ${catalog.personalFile}`,
         personalEntries: [],
       };
     }
@@ -393,7 +626,7 @@ export function createLexiconBridge({ skillDir = DEFAULT_SKILL_DIR } = {}) {
       return {
         ok: false,
         message: "请指定要删除的行号或原话。",
-        personalEntries: listPersonal(),
+        personalEntries: listPersonal(catalog),
       };
     }
 
@@ -403,6 +636,17 @@ export function createLexiconBridge({ skillDir = DEFAULT_SKILL_DIR } = {}) {
     for (const row of rows) {
       if (hasLine) {
         if (row.line === line) {
+          if (cleanGoblin) {
+            const gMatch = row.rawCells.length >= 3 && row.rawCells[2].toLowerCase() === cleanGoblin;
+            const tMatch = !cleanTerm || (row.rawCells.length >= 4 && row.rawCells[3].toLowerCase() === cleanTerm);
+            if (!gMatch || !tMatch) {
+              return {
+                ok: false,
+                message: "词条列表已变化，请刷新后再试。",
+                personalEntries: listPersonal(catalog),
+              };
+            }
+          }
           targetRow = row;
           break;
         }
@@ -420,23 +664,24 @@ export function createLexiconBridge({ skillDir = DEFAULT_SKILL_DIR } = {}) {
       return {
         ok: false,
         message: "未找到匹配的个人词典条目。",
-        personalEntries: listPersonal(),
+        personalEntries: listPersonal(catalog),
       };
     }
 
     const lines = content.split(/\r?\n/);
     lines.splice(targetRow.line - 1, 1);
-    atomicWriteUtf8(personalPath, lines.join("\n").replace(/\n*$/, "\n"));
+    atomicWriteUtf8(personalPath, `${lines.join("\n").replace(/\n*$/, "")}\n`);
     return {
       ok: true,
       message: `已删除个人词典：${targetRow.cells[2] || `L${targetRow.line}`}`,
-      personalEntries: listPersonal(),
+      personalEntries: listPersonal(catalog),
     };
   }
 
   return {
     skillDir: resolvedSkillDir,
     refsDir,
+    getCatalog,
     countTotalMappings,
     searchLexicon,
     appendPersonal,
