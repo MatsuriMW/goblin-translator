@@ -234,6 +234,41 @@ html, body {
   color: var(--personal);
 }
 
+.quick-modes-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.quick-modes-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.quick-mode-chip {
+  padding: 4px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--dur) var(--ease);
+}
+
+.quick-mode-chip:hover {
+  background: var(--accent-soft);
+}
+
+.quick-mode-chip.active {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
 .verbs-block {
   display: flex;
   flex-direction: column;

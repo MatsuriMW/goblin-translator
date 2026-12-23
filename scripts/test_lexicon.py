@@ -570,6 +570,31 @@ class TestLexicon(unittest.TestCase):
             self.assertIn("stale line", err)
             self.assertEqual(len(lexicon.iter_table_data_rows(personal)), 1)
 
+    def test_catalog_quick_modes_schema_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            refs = Path(tmp)
+            write_personal_file(refs / lexicon.PERSONAL_LEXICON)
+            for filename in lexicon.EXPECTED_DOMAINS:
+                write_domain_file(refs / filename, row_count=10)
+            copy_catalog(refs)
+
+            ok_code, _ok_out, ok_err = run_cli("--refs-dir", str(refs), "check")
+            self.assertEqual(ok_code, 0, msg=ok_err)
+
+            cat_path = refs / lexicon.CATALOG_FILENAME
+            cat = json.loads(cat_path.read_text(encoding="utf-8"))
+            cat["quick_modes"] = []
+            cat_path.write_text(json.dumps(cat, ensure_ascii=False), encoding="utf-8")
+            bad_code1, _o1, bad_err1 = run_cli("--refs-dir", str(refs), "check")
+            self.assertEqual(bad_code1, 1)
+            self.assertIn("invalid catalog.json", bad_err1)
+
+            cat["quick_modes"] = [{"id": "x", "label": "缺字段", "hint": "h", "pill_label": "p"}]
+            cat_path.write_text(json.dumps(cat, ensure_ascii=False), encoding="utf-8")
+            bad_code2, _o2, bad_err2 = run_cli("--refs-dir", str(refs), "check")
+            self.assertEqual(bad_code2, 1)
+            self.assertIn("invalid catalog.json", bad_err2)
+
 
 if __name__ == "__main__":
     unittest.main()

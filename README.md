@@ -20,12 +20,12 @@
 goblin-translator/
 ├── SKILL.md                  # 主控协议（89 行：三种快捷模式、稳定编号门禁 R1–R5、四步流程）
 ├── references/
-│   ├── catalog.json          # 单一事实来源（9 领域、12 短动词、硬黑话与软空话清单）
+│   ├── catalog.json          # 单一事实来源（9 领域、12 短动词、3 种快捷模式、硬黑话与软空话清单）
 │   ├── *.md                  # 9 个领域逆向体感词典（126 条映射）
 │   └── personal-lexicon.md   # 个人表达盲区词典
 ├── scripts/
 │   ├── lexicon.py            # 三级口语检索（--envelope）、校验（--sync-dir）、upsert、delete
-│   ├── test_lexicon.py       # 单元测试（14 条用例）
+│   ├── test_lexicon.py       # 单元测试（20 条用例）
 │   └── benchmark.py          # 检索层与端到端 Benchmark 评分器（含 Avoid 硬扣分与软空话检测）
 ├── evals/
 │   ├── retrieval_cases.json  # 35 条确定性检索用例（20 口语 + 6 跨领域 + 6 负样本 + 3 短动词）
@@ -36,7 +36,7 @@ goblin-translator/
     ├── src/                  # 纯内存 JS 三级检索（零 python3 子进程）、MCP server、侧边栏 UI
     ├── plugin-meta/          # plugin.json / mcp_config.json / README.md
     ├── assets/logo.svg       # 插件图标
-    ├── scripts/build.mjs     # esbuild 打包并部署到 ~/.gemini/config/plugins/goblin-translator/
+    ├── scripts/build.mjs     # esbuild 打包至 plugin/dist/；加 --install 部署到 ~/.gemini/config/plugins/goblin-translator/
     └── test/                 # server.test.mjs（端到端 CRUD）+ parity.test.mjs（Python/JS 35 条一致性）
 ```
 
@@ -61,16 +61,17 @@ npx skills add MatsuriMW/goblin-translator
 
 ### 2. 安装 Antigravity 侧边栏插件（可选）
 
-需要 Node.js 22+（运行时无需 Python）。插件提供纯内存实时三级检索（个人词典同算法置顶）、跨领域高歧义提示、12 个微调短动词快选、一键 `updateModelContext()` 挂胶囊到下一条消息、一键复制以及个人词典新增/编辑/删除：
+需要 Node.js 22+（运行时无需 Python）。插件提供纯内存实时三级检索（个人词典同算法置顶）、跨领域高歧义提示、3 种快捷模式（`先复述 / 做深 / 反向说人话`）、12 个微调短动词快选、一键 `updateModelContext()` 挂胶囊到下一条消息、一键复制以及个人词典新增/编辑/删除：
 
 ```bash
 cd plugin
 npm install
 npm run build
 npm test
+npm run install:plugin
 ```
 
-构建脚本会自动将自包含产物部署到 `~/.gemini/config/plugins/goblin-translator/`，之后可在 Antigravity 右侧边栏 **`+` 菜单** 选择 **「哥布林语翻译器」** 打开。
+`npm run build` 仅构建到 `plugin/dist/`；执行 `npm run install:plugin` 才会将自包含产物部署到 `~/.gemini/config/plugins/goblin-translator/`，之后可在 Antigravity 右侧边栏 **`+` 菜单** 选择 **「哥布林语翻译器」** 打开。
 
 ## 覆盖领域（9 领域 / 126 条映射）
 
@@ -126,7 +127,7 @@ python3 scripts/lexicon.py check --sync-dir ~/.config/skillshare/skills/writing/
 python3 -m unittest discover -s scripts -p 'test_*.py' -v
 python3 scripts/benchmark.py retrieval --save evals/runs/retrieval_v5_after.json
 python3 scripts/benchmark.py score-e2e evals/runs/e2e_baseline_no_skill.json evals/runs/e2e_v3.json evals/runs/e2e_v4.json evals/runs/e2e_v5.json
-cd plugin && npm run build && npm test
+cd plugin && npm run build && npm test && npm run install:plugin
 ```
 
 ## License

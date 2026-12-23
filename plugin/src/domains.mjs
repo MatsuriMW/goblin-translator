@@ -8,5 +8,6 @@ export const DOMAIN_BY_FILE = new Map(DOMAINS.map((d) => [d.file, d]));
 export const DOMAIN_BY_SLUG = new Map(DOMAINS.map((d) => [d.slug, d]));
 export const VALID_DOMAIN_SLUGS = new Set(DOMAINS.map((d) => d.slug));
 export const STEERING_VERBS = catalog.steering_verbs;
+export const QUICK_MODES = catalog.quick_modes || [];
 export const BANNED_BUZZWORDS = catalog.banned_buzzwords;
 export const SOFT_FLUFF_PHRASES = catalog.soft_fluff_phrases;

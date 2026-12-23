@@ -63,7 +63,7 @@ function createServer({ uiHtmlPath, skillDir }) {
     {
       title: APP_TITLE,
       description:
-        "打开哥布林语翻译器侧边栏：搜索跨领域逆向体感词典、勾选 12 个微调短动词，一键把精准约束挂成上下文胶囊到下一条消息、复制发人或管理个人词典。参数均可省略（空对象 {} 即可打开）。",
+        "打开哥布林语翻译器侧边栏：搜索跨领域逆向体感词典、选择 3 种快捷模式（先复述 / 做深 / 反向说人话）、勾选 12 个微调短动词，一键把精准约束挂成上下文胶囊到下一条消息、复制发人或管理个人词典。参数均可省略（空对象 {} 即可打开）。",
       inputSchema: {
         query: z.string().optional().describe("可选：初始搜索词（如：发闷、太僵、心里虚）"),
         domain: z.string().optional().describe("可选：初始领域 slug（如 ui-visual-design、personal-lexicon）"),
@@ -107,6 +107,7 @@ function createServer({ uiHtmlPath, skillDir }) {
             ...catalog.domains,
           ],
           verbs: catalog.steeringVerbs,
+          quickModes: catalog.quickModes,
           personalEntries,
           hits: searchRes.hits,
         },

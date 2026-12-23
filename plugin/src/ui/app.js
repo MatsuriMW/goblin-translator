@@ -9,6 +9,7 @@ import {
   DOMAINS,
   PERSONAL_FILE,
   PERSONAL_SLUG,
+  QUICK_MODES,
   STEERING_VERBS,
 } from "../domains.mjs";
 
@@ -29,6 +30,8 @@ const state = {
     ...DOMAINS,
   ],
   verbs: STEERING_VERBS,
+  quickModes: QUICK_MODES,
+  selectedQuickModeId: "",
   bannedBuzzwords: BANNED_BUZZWORDS,
   totalMappings: 0,
   ambiguityHint: "none",
@@ -53,6 +56,7 @@ const el = {
   searchInput: document.getElementById("search-input"),
   searchClear: document.getElementById("search-clear"),
   domainStrip: document.getElementById("domain-strip"),
+  quickModesGrid: document.getElementById("quick-modes-grid"),
   verbsGrid: document.getElementById("verbs-grid"),
   resultsMeta: document.getElementById("results-meta"),
   resultsList: document.getElementById("results-list"),
@@ -131,6 +135,27 @@ function renderDomains() {
       void runSearch();
     });
     el.domainStrip.appendChild(btn);
+  }
+}
+
+function renderQuickModes() {
+  if (!el.quickModesGrid) return;
+  el.quickModesGrid.textContent = "";
+  for (const qm of state.quickModes) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.setAttribute("role", "radio");
+    const active = state.selectedQuickModeId === qm.id;
+    btn.setAttribute("aria-checked", String(active));
+    btn.className = active ? "quick-mode-chip active" : "quick-mode-chip";
+    btn.textContent = qm.label;
+    btn.title = qm.hint;
+    btn.addEventListener("click", () => {
+      state.selectedQuickModeId = active ? "" : qm.id;
+      renderQuickModes();
+      renderDock();
+    });
+    el.quickModesGrid.appendChild(btn);
   }
 }
 
@@ -297,12 +322,16 @@ function getSelectedItems() {
     if (h) hits.push(h);
   }
   const verbs = state.verbs.filter((v) => state.selectedVerbIds.has(v.id));
-  return { hits, verbs };
+  const quickMode = state.quickModes.find((q) => q.id === state.selectedQuickModeId) || null;
+  return { hits, verbs, quickMode };
 }
 
 function buildAssembledPayload() {
-  const { hits, verbs } = getSelectedItems();
-  if (!hits.length && !verbs.length) return { text: "", label: "" };
+  const { hits, verbs, quickMode } = getSelectedItems();
+  if (!hits.length && !verbs.length && !quickMode) return { text: "", label: "" };
+  if (quickMode && !hits.length && !verbs.length) {
+    return { text: quickMode.prompt, label: quickMode.pill_label };
+  }
 
   const lines = [];
   const labelParts = [];
@@ -363,16 +392,29 @@ function buildAssembledPayload() {
   }
 
   const compactLabel = labelParts.slice(0, 3).join(" · ");
-  const pillLabel =
+  let assembledText = lines.join("\n");
+  let pillLabel =
     compactLabel.length > 26
       ? `哥布林译：${compactLabel.slice(0, 24)}…`
       : `哥布林译：${compactLabel || "已选约束"}`;
 
-  return { text: lines.join("\n"), label: pillLabel };
+  if (quickMode) {
+    assembledText = `${quickMode.prompt}\n\n${assembledText}`;
+    const combined = `${quickMode.label} + ${compactLabel}`;
+    pillLabel =
+      combined.length > 24
+        ? `哥布林译：${combined.slice(0, 22)}…`
+        : `哥布林译：${combined}`;
+  }
+
+  return { text: assembledText, label: pillLabel };
 }
 
 function renderDock() {
-  const count = state.selectedHitIds.size + state.selectedVerbIds.size;
+  const count =
+    state.selectedHitIds.size +
+    state.selectedVerbIds.size +
+    (state.selectedQuickModeId ? 1 : 0);
   el.selectionCount.textContent = `已选 ${count} 项`;
   el.clearSelection.hidden = count === 0;
   el.copyBtn.disabled = count === 0;
@@ -400,6 +442,9 @@ function applyStructuredPayload(sc) {
   if (Array.isArray(sc.verbs)) {
     state.verbs = sc.verbs;
   }
+  if (Array.isArray(sc.quickModes)) {
+    state.quickModes = sc.quickModes;
+  }
   if (Array.isArray(sc.personalEntries)) {
     state.personalCount = sc.personalEntries.length;
   }
@@ -426,6 +471,7 @@ function applyStructuredPayload(sc) {
   const mapPart = state.totalMappings > 0 ? ` · ${state.totalMappings} 条` : "";
   el.metaCount.textContent = `${Math.max(0, state.domains.length - 1)} 领域${mapPart} · ${state.verbs.length} 短动词`;
   renderDomains();
+  renderQuickModes();
   renderVerbs();
   renderResults();
   renderDock();
@@ -551,6 +597,8 @@ function bindEvents() {
   el.clearSelection.addEventListener("click", async () => {
     state.selectedHitIds.clear();
     state.selectedVerbIds.clear();
+    state.selectedQuickModeId = "";
+    renderQuickModes();
     renderVerbs();
     renderResults();
     renderDock();
@@ -699,6 +747,7 @@ app.onhostcontextchanged = (ctx) => applyHostContext(ctx);
 async function init() {
   populateDomainSelect();
   renderDomains();
+  renderQuickModes();
   renderVerbs();
   renderResults();
   renderDock();

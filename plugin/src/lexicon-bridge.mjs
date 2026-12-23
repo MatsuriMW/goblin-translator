@@ -10,6 +10,7 @@ import {
   DOMAINS,
   PERSONAL_FILE,
   PERSONAL_SLUG,
+  QUICK_MODES,
   SOFT_FLUFF_PHRASES,
   STEERING_VERBS,
   VALID_DOMAIN_SLUGS,
@@ -59,6 +60,7 @@ const FALLBACK_CATALOG = {
   domainBySlug: DOMAIN_BY_SLUG,
   validDomainSlugs: VALID_DOMAIN_SLUGS,
   steeringVerbs: STEERING_VERBS,
+  quickModes: QUICK_MODES,
   bannedBuzzwords: BANNED_BUZZWORDS,
   softFluffPhrases: SOFT_FLUFF_PHRASES,
 };
@@ -93,6 +95,7 @@ function loadCatalogFromRefs(refsDir) {
       domainBySlug: new Map(domains.map((d) => [d.slug, d])),
       validDomainSlugs: new Set(domains.map((d) => d.slug)),
       steeringVerbs: raw.steering_verbs,
+      quickModes: Array.isArray(raw.quick_modes) ? raw.quick_modes : QUICK_MODES,
       bannedBuzzwords: raw.banned_buzzwords,
       softFluffPhrases: Array.isArray(raw.soft_fluff_phrases)
         ? raw.soft_fluff_phrases

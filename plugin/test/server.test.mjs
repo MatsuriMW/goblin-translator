@@ -130,6 +130,9 @@ test("goblin-translator MCP App end-to-end protocol, CSP, in-memory search and p
     assert.equal(item.mimeType, "text/html;profile=mcp-app");
     assert.ok(item.text.includes("哥布林语翻译器"));
     assert.ok(item.text.includes("updateModelContext"));
+    assert.ok(item.text.includes("quick-modes-grid"));
+    assert.ok(item.text.includes("快捷模式"));
+    assert.ok(item.text.includes("restate_first"));
     assert.ok(Buffer.byteLength(item.text, "utf8") < 500 * 1024);
     assert.equal(/<(?:script|link)\b[^>]+(?:src|href)=["']https?:\/\//i.test(item.text), false);
 
@@ -140,6 +143,11 @@ test("goblin-translator MCP App end-to-end protocol, CSP, in-memory search and p
     });
     assert.equal(opened.structuredContent.domains.length, 10); // personal + 9 domains
     assert.equal(opened.structuredContent.verbs.length, 12);
+    assert.equal(opened.structuredContent.quickModes.length, 3);
+    assert.deepEqual(
+      opened.structuredContent.quickModes.map((q) => q.label),
+      ["先复述", "做深", "反向说人话"]
+    );
     assert.ok(opened.structuredContent.totalMappings >= 110);
     assert.ok(opened.structuredContent.hits.length >= 10);
 

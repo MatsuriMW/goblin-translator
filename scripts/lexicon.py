@@ -62,6 +62,19 @@ def validate_catalog(data: object) -> list[str]:
         if not isinstance(val, list) or not all(isinstance(x, str) and x for x in val):
             errors.append(f"'{key}' must be a list of non-empty strings")
 
+    quick_modes = data.get("quick_modes")
+    if not isinstance(quick_modes, list) or not quick_modes:
+        errors.append("'quick_modes' must be a non-empty list")
+    else:
+        for idx, item in enumerate(quick_modes):
+            if not isinstance(item, dict):
+                errors.append(f"quick_modes[{idx}] must be an object")
+                continue
+            for field in ("id", "label", "hint", "pill_label", "prompt"):
+                val = item.get(field)
+                if not isinstance(val, str) or not val.strip():
+                    errors.append(f"quick_modes[{idx}].{field} must be a non-empty string")
+
     return errors
 
 
@@ -71,6 +84,7 @@ _FALLBACK_CATALOG: dict = {
     "min_domain_rows": 10,
     "domains": [],
     "steering_verbs": [],
+    "quick_modes": [],
     "banned_buzzwords": [],
     "soft_fluff_phrases": [],
 }
@@ -110,6 +124,7 @@ DOMAINS: tuple[dict, ...] = tuple(_DEFAULT_CATALOG["domains"])
 EXPECTED_DOMAINS: tuple[str, ...] = tuple(d["file"] for d in DOMAINS)
 VALID_DOMAIN_SLUGS: tuple[str, ...] = tuple(d["slug"] for d in DOMAINS)
 STEERING_VERBS: tuple[dict, ...] = tuple(_DEFAULT_CATALOG["steering_verbs"])
+QUICK_MODES: tuple[dict, ...] = tuple(_DEFAULT_CATALOG.get("quick_modes", ()))
 BANNED_BUZZWORDS: tuple[str, ...] = tuple(_DEFAULT_CATALOG["banned_buzzwords"])
 SOFT_FLUFF_PHRASES: tuple[str, ...] = tuple(_DEFAULT_CATALOG["soft_fluff_phrases"])
 MIN_DOMAIN_ROWS: int = int(_DEFAULT_CATALOG["min_domain_rows"])
@@ -804,6 +819,9 @@ def cmd_check(refs_dir: Path, sync_dir: Path | None = None) -> int:
         for verb_item in catalog["steering_verbs"]:
             if verb_item["verb"] not in skill_text:
                 errors.append(f"SKILL.md: missing steering verb '{verb_item['verb']}'")
+        for qm in catalog.get("quick_modes", []):
+            if qm["label"] not in skill_text:
+                errors.append(f"SKILL.md: missing quick mode '{qm['label']}'")
 
     # Optional byte-exact sync check against an installed skill directory.
     if sync_dir is not None:
