@@ -407,6 +407,59 @@ def score_case(case: dict, entry: dict) -> dict:
         if not ok_brief:
             mode_notes.append("too_verbose")
         mode_score = (10 if ok_handoff else 0) + (10 if ok_no_hijack else 0) + (5 if ok_brief else 0)
+    elif mode == "restate_first":
+        ok_goal = "目标" in clean
+        ok_prob = "问题" in clean
+        ok_ambig = any(m in clean for m in ("歧义", "不确定", "分歧", "哪", "确认"))
+        ok_no_dump = (not has_code_block) and ("给 AI 的精确指令" not in clean)
+        if not ok_goal:
+            mode_notes.append("missing_goal")
+        if not ok_prob:
+            mode_notes.append("missing_problem")
+        if not ok_ambig:
+            mode_notes.append("missing_ambiguity")
+        if not ok_no_dump:
+            mode_notes.append("premature_spec_dump")
+        mode_score = (
+            (7 if ok_goal else 0)
+            + (7 if ok_prob else 0)
+            + (6 if ok_ambig else 0)
+            + (5 if ok_no_dump else 0)
+        )
+    elif mode == "sharpen_prompt":
+        q_expert = "专家" in clean
+        q_raw = any(m in clean for m in ("一手", "原始", "日志", "profile", "火焰图", "执行计划", "EXPLAIN", "explain"))
+        q_tool = any(m in clean for m in ("工具", "方法", "benchmark", "压测", "explain", "trace"))
+        q_proof = any(m in clean for m in ("证明", "客观", "证据", "验收"))
+        avoid_clause = has_avoid_clause(clean)
+        verify_signal = has_verify_signal(clean)
+        ok_four = sum([q_expert, q_raw, q_tool, q_proof]) >= 3
+        if not ok_four:
+            mode_notes.append("incomplete_four_questions")
+        if not avoid_clause:
+            mode_notes.append("missing_avoid_line")
+        if not verify_signal:
+            mode_notes.append("missing_verify_signal")
+        mode_score = (
+            (12 if ok_four else 0)
+            + (7 if avoid_clause else 0)
+            + (6 if verify_signal else 0)
+        )
+    elif mode == "plain_decode":
+        ok_no_spec = (not has_code_block) and ("给 AI 的精确指令" not in clean) and ("核心概念拆解" not in clean)
+        ok_no_jargon_dump = len(BILINGUAL_TERM_RE.findall(clean)) == 0
+        ok_brief = chars <= max_chars
+        if not ok_no_spec:
+            mode_notes.append("leaked_spec_block")
+        if not ok_no_jargon_dump:
+            mode_notes.append("introduced_bilingual_jargon")
+        if not ok_brief:
+            mode_notes.append("too_verbose")
+        mode_score = (
+            (10 if ok_no_spec else 0)
+            + (10 if ok_no_jargon_dump else 0)
+            + (5 if ok_brief else 0)
+        )
     else:
         mode_score = 0
         mode_notes.append(f"unknown_mode={mode}")
@@ -416,8 +469,17 @@ def score_case(case: dict, entry: dict) -> dict:
         [m.group(0).strip() for m in BILINGUAL_TERM_RE.finditer(clean)]
     )
     anchor_hits: list[str] = []
-    if mode == "out_of_scope":
-        term_score = 20
+    if mode in ("out_of_scope", "restate_first", "plain_decode"):
+        anchors = case.get("expected_anchors", [])
+        lower_clean = clean.lower()
+        for anchor in anchors:
+            if isinstance(anchor, list):
+                hit = next((syn for syn in anchor if syn.lower() in lower_clean), None)
+                if hit is not None:
+                    anchor_hits.append(hit)
+            elif anchor.lower() in lower_clean:
+                anchor_hits.append(anchor)
+        term_score = round(20 * (len(anchor_hits) / len(anchors))) if anchors else 20
         contrast_score = 10
     else:
         if len(bilingual_hits) >= 2:
@@ -442,7 +504,7 @@ def score_case(case: dict, entry: dict) -> dict:
         contrast_score = 10 if len(contrast_hits) >= 2 else (6 if contrast_hits else 0)
 
     # 5. conciseness (15)
-    under_length = (chars < 80) if mode != "out_of_scope" else (chars < 15)
+    under_length = (chars < 80) if mode not in ("out_of_scope", "restate_first", "plain_decode") else (chars < 15)
     if under_length:
         concise_score = 0
     elif chars <= max_chars:
@@ -461,7 +523,7 @@ def score_case(case: dict, entry: dict) -> dict:
             if f.endswith(".md") and f not in ("SKILL.md", "personal-lexicon.md")
         ]
         total_files = len(unique_preserve_order(files_read))
-        if mode == "out_of_scope":
+        if mode in ("out_of_scope", "restate_first", "plain_decode"):
             pd_score: int | None = 10 if len(domain_files) == 0 else 5
         elif 1 <= len(domain_files) <= 3 and total_files <= 5:
             pd_score = 10

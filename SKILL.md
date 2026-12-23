@@ -1,12 +1,12 @@
 ---
 name: goblin-translator
 description: >-
-  哥布林语翻译器：把模糊感受、口语吐槽（「哥布林语」）和卡在嘴边的想法，精准转译成高分辨率的专业概念、清晰人话或给 AI 的可执行指令。按模糊度自适应：意思明确时直接拆轴给译法，高度歧义时先列 2–4 个精准方向供认领，并严禁职场黑话。触发词：哥布林语翻译器、哥布林语、帮我说清楚、表达不明白、这叫什么、术语翻译、精准表达、articulate。不用于纯口语润色去 AI 味（走 dbs-speak-human）、产品功能说明文（走 dbs-plain-writing）、多轮酝酿长文（走 dialogue-to-essay）或直接写长文改稿（走 human-writing）。
+  哥布林语翻译器：把模糊感受、口语吐槽（「哥布林语」）和卡在嘴边的想法，精准转译成高分辨率的专业概念、清晰人话或给 AI 的可执行指令；支持「先复述」对齐目标、「做深」四问升级浅 Prompt、「反向说人话」解码黑话。按模糊度自适应：高歧义先列 2–4 个方向供认领，严禁职场黑话。触发词：哥布林语翻译器、哥布林语、帮我说清楚、表达不明白、这叫什么、术语翻译、精准表达、先复述、做深、反向说人话、articulate。不用于润色自己要发出的微信/消息口语语气（走 dbs-speak-human）、产品功能说明文（走 dbs-plain-writing）、多轮酝酿长文（走 dialogue-to-essay）或直接写长文改稿（走 human-writing）。
 ---
 
 # 哥布林语翻译器（Goblin Translator）
 
-把模糊体感、口语吐槽或卡在嘴边的想法，逆向拆解到可辨识、可讨论、可执行的具体维度。
+把模糊体感、口语吐槽、晦涩术语或浅需求，逆向拆解到可辨识、可对齐、可执行的具体维度。
 
 ## 三条铁律
 
@@ -25,15 +25,15 @@ python3 scripts/lexicon.py search "<核心体感词>" --envelope
 | 领域文件 | 典型模糊体感 |
 | --- | --- |
 | [personal-lexicon.md](references/personal-lexicon.md) | 已沉淀的个人「原话 ↔ 术语」映射（优先置顶） |
-| [software-architecture.md](references/software-architecture.md) | 改一处崩三处、两边对不上、卡一下、并发出鬼、心里虚 |
-| [ui-visual-design.md](references/ui-visual-design.md) | 看着挤/发闷、看着平、廉价像模板、颜色脏、动起来僵 |
-| [video-motion-editing.md](references/video-motion-editing.md) | 节奏拖、切太碎、像监控、转场土、音画两张皮 |
+| [software-architecture.md](references/software-architecture.md) | 改一处崩三处、两边对不上、卡一下、并发出鬼、心里虚、永远卡住 |
+| [ui-visual-design.md](references/ui-visual-design.md) | 看着挤/发闷、看着平、廉价像模板、颜色脏、动起来僵、感知延迟、没手感 |
+| [video-motion-editing.md](references/video-motion-editing.md) | 节奏拖、切太碎、像监控、转场土、音画两张皮、缺爆发感 |
 | [audio-sound-mix.md](references/audio-sound-mix.md) | 声音发闷、刺耳扎耳、单薄发飘、忽大忽小、音效塑料感 |
 | [writing-narrative-logic.md](references/writing-narrative-logic.md) | 写得散、像 AI 端着、进太慢、哪不对劲、没讲透、转折硬 |
 | [product-workflow.md](references/product-workflow.md) | 步骤太多、越加越难用、老卡中间、不敢放手自动跑 |
 | [photography-lighting-prompt.md](references/photography-lighting-prompt.md) | AI 塑料感、光平贴背景、影子丑、构图别扭、贴脸变形 |
 | [communication-cognition-decision.md](references/communication-cognition-decision.md) | 心里膈应、鸡同鸭讲、想拒绝怕伤人、表面答应不动 |
-| [ai-agent-engineering.md](references/ai-agent-engineering.md) | 聊长变笨、嘴上说测过没跑、顺手全改、越改越烂、顺着夸我 |
+| [ai-agent-engineering.md](references/ai-agent-engineering.md) | 聊长变笨、嘴上说测过没跑、顺手全改、越改越烂、顺着夸我、空真测试 |
 
 **12 个高频短动词**（完整 `action` / `avoid` 见 `references/catalog.json`，点名即执行）：
 - 视觉 / UI：`降噪` · `拉层级` · `加呼吸感`
@@ -43,11 +43,17 @@ python3 scripts/lexicon.py search "<核心体感词>" --envelope
 
 域外问题按同一「拆轴 → 区分 → 人话 / Spec」原则临时推演，不硬套无关词库。
 
+## 三种快捷模式（点名即切，不走冗余流程）
+
+- **「先复述」**（口述长段/杂乱背景）：先不出术语或 Spec，仅用自己的话复述「终局目标 + 真正问题 + 1 处最可能歧义点」（≤ 260 字），等你确认后再翻译。
+- **「做深」**（给浅 Prompt 提级）：不直接干活，先答四问（① 顶尖专家会做而你没问什么；② 一手原始材料在哪；③ 专家具体方法/工具；④ 外部客观证明），再重写为含 `Avoid` 与验收口径的可执行 Spec（可测选型交给原型实测，品味偏好留给人拍板）。
+- **「说人话 / 反向解码」**（把黑话/术语/AI 长回复听懂）：反向译为 3–5 句真人对真人的大白话机制，说清发生了什么与实际影响，不堆新英文术语（≤ 260 字）。
+
 ## 四步工作流
 
 ### Step 1：判域与估模糊度
 - 若属于文末「不处理」范围，直接一句话指路对应 Skill，不强套本流程。
-- 有实物先读实物；运行 `lexicon.py search "<核心体感词>" --envelope`，参考 `ambiguity_hint`、`distinct_domains`、`matched_verbs` 与命中词条。
+- 命中快捷模式则直接走快捷模式；否则有实物先读实物，并运行 `lexicon.py search "<核心体感词>" --envelope`，参考 `ambiguity_hint`、`distinct_domains`、`matched_verbs` 与命中词条。
 - `low` / 上下文已指明对象和方向 → 直进 Step 3；`high`（跨 ≥ 2 个正交领域且分差小）→ 先进 Step 2。
 
 ### Step 2：拆轴消歧（仅高模糊度触发，≤ 350 字）
@@ -76,7 +82,7 @@ python3 scripts/lexicon.py search "<核心体感词>" --envelope
 修改词典、正本或脚本后运行：`python3 scripts/lexicon.py check && python3 -m unittest discover -s scripts -p 'test_*.py' -v`
 
 ## 边界说明（不处理）
-- 纯口语消息去 AI 味、改微信语气 → `dbs-speak-human`
+- 润色自己要发出的微信/消息口语语气 → `dbs-speak-human`
 - 产品/工具功能说明文 → `dbs-plain-writing`
 - 长文起草、润色与结构改稿 → `human-writing`
 - 多轮对话酝酿一篇完整文章 → `dialogue-to-essay`

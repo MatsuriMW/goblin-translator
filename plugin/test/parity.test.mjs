@@ -17,11 +17,12 @@ test("Python lexicon.py and JS search-engine produce identical results on all re
   const cases = JSON.parse(fs.readFileSync(RETRIEVAL_CASES_PATH, "utf8"));
   const bridge = createLexiconBridge({ skillDir: CANONICAL_SKILL_DIR });
 
+  const pythonBin = process.platform === "win32" ? "python" : "python3";
   for (const item of cases) {
     const pyOut = execFileSync(
-      "python3",
+      pythonBin,
       [LEXICON_SCRIPT, "search", item.query, "--limit", "8", "--envelope"],
-      { encoding: "utf8" }
+      { encoding: "utf8", windowsHide: true }
     );
     const pyEnv = JSON.parse(pyOut);
     const jsRes = bridge.searchLexicon({ query: item.query, limit: 8 });

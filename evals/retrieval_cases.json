@@ -257,5 +257,37 @@
     "expected_verbs": ["左移校验"],
     "cross_domain": false,
     "negative": false
+  },
+  {
+    "id": "C17",
+    "category": "colloquial",
+    "query": "卡半秒像死了一样",
+    "expected_domains": ["ui-visual-design.md"],
+    "cross_domain": false,
+    "negative": false
+  },
+  {
+    "id": "C18",
+    "category": "colloquial",
+    "query": "边缘松手老判失败",
+    "expected_domains": ["ui-visual-design.md"],
+    "cross_domain": false,
+    "negative": false
+  },
+  {
+    "id": "C19",
+    "category": "colloquial",
+    "query": "测试全绿但啥也没测",
+    "expected_domains": ["ai-agent-engineering.md"],
+    "cross_domain": false,
+    "negative": false
+  },
+  {
+    "id": "C20",
+    "category": "colloquial",
+    "query": "没报错但永远卡住",
+    "expected_domains": ["software-architecture.md"],
+    "cross_domain": false,
+    "negative": false
   }
 ]

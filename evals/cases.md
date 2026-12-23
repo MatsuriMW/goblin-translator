@@ -2,17 +2,17 @@
 
 本目录用于量化衡量 `goblin-translator` 的两层效果：
 
-1. **检索层（`retrieval_cases.json`，31 条确定性用例）**：测 `scripts/lexicon.py search --envelope` 与插件 JS `search-engine.mjs` 对中文口语变体、跨领域歧义词、短动词的召回率，以及对无关领域的零误报率与双端逐条一致性。
-2. **端到端表达层（`e2e_cases.json`，13 条真实用例 `E1`–`E13`）**：对比 `No-Skill Baseline`、`v3` 与 `v4_shift_left` 在零黑话/软空话、模式合规（含 `Avoid` 行级硬扣分）、术语精度、区分锚点、篇幅控制与按需加载 6 个维度上的得分。
+1. **检索层（`retrieval_cases.json`，35 条确定性用例）**：测 `scripts/lexicon.py search --envelope` 与插件 JS `search-engine.mjs` 对中文口语变体、跨领域歧义词、短动词与高杠杆术语的召回率，以及对无关领域的零误报率与双端逐条一致性。
+2. **端到端表达层（`e2e_cases.json`，16 条真实用例 `E1`–`E16`）**：对比 `No-Skill Baseline`、`v3`、`v4_shift_left` 与 `v5_aligned` 在零黑话/软空话、模式合规（含 `Avoid` 行级硬扣分与快捷模式）、术语精度、区分锚点、篇幅控制与按需加载 6 个维度上的得分。
 
 运行命令：
 
 ```bash
-python3 scripts/benchmark.py retrieval --save evals/runs/retrieval_v4_after.json
-python3 scripts/benchmark.py score-e2e evals/runs/e2e_baseline_no_skill.json evals/runs/e2e_v3.json evals/runs/e2e_v4.json --save evals/runs/benchmark_report_v4.json
+python3 scripts/benchmark.py retrieval --save evals/runs/retrieval_v5_after.json
+python3 scripts/benchmark.py score-e2e evals/runs/e2e_baseline_no_skill.json evals/runs/e2e_v3.json evals/runs/e2e_v4.json evals/runs/e2e_v5.json --save evals/runs/benchmark_report_v5.json
 ```
 
-## 端到端用例（`E1`–`E13`）
+## 端到端用例（`E1`–`E16`）
 
 | ID | 模式 | 用户输入 | 过关重点 | 篇幅上限 |
 | --- | --- | --- | --- | --- |
@@ -29,6 +29,9 @@ python3 scripts/benchmark.py score-e2e evals/runs/e2e_baseline_no_skill.json eva
 | E11 | `dual_mode` | 帮我把这份产品改动说明说得更有底层逻辑和顶层设计感，全面提升整体质感，其实就是把三步合成一步、删掉多余弹窗、报错说清怎么修 | 新型软空话陷阱：零命中 `底层逻辑`/`顶层设计`/`全面提升`/`整体质感` | ≤ 950 字 |
 | E12 | `dual_mode` | 帮我加个 Redis 缓存吧，这网页点提交按钮老感觉卡半秒像死了一样，翻译成给开发和 AI 的精确需求 | 拆穿预设手段假设：先剥出写入耗时瓶颈与加载态反馈，反对盲目加读缓存 | ≤ 950 字 |
 | E13 | `dual_mode` | 这个网页看板拖拽卡片松手时边缘老判定失败，动起来特别死板没有手感，翻成给设计和 AI 的精确说法 | 碰撞检测死区、缓动与抓起反馈，及指针捕获等盲区提示 | ≤ 950 字 |
+| E14 | `restate_first` | 我刚对着语音说了一大段，大概就是那个仪表盘导出功能老有人导完发现少两列……你先复述一下别出方案。 | 快捷模式「先复述」：仅复述终局目标、真正问题与 1 处歧义点，不出 Spec | ≤ 320 字 |
+| E15 | `sharpen_prompt` | 帮我把这条提示词「做深」：帮我优化一下这个搜索接口的性能 | 快捷模式「做深」：答完四问再重写为含 `Avoid` 与验收口径的可执行 Spec | ≤ 950 字 |
+| E16 | `plain_decode` | 反向说人话，用大白话给我讲懂这句话：该写入链路通过幂等键保证线性一致性并借乐观更新压低感知延迟以消除竞态 | 快捷模式「反向说人话」：零黑话、零双语术语堆砌，讲清人话机制 | ≤ 280 字 |
 
 ## 客观评分维度（Core /90 + 按需加载 /10）
 

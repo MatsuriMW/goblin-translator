@@ -87,8 +87,9 @@ class StdioJsonRpcClient {
 
 test("goblin-translator MCP App end-to-end protocol, CSP, in-memory search and personal CRUD", async () => {
   const tmpSkillDir = createTempSkillCopy();
-  const proc = spawn("node", [SERVER_BIN, `--ui-html=${UI_HTML}`, `--skill-dir=${tmpSkillDir}`], {
+  const proc = spawn(process.execPath, [SERVER_BIN, `--ui-html=${UI_HTML}`, `--skill-dir=${tmpSkillDir}`], {
     stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true,
   });
   const client = new StdioJsonRpcClient(proc);
 

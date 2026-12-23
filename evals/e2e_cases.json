@@ -171,5 +171,45 @@
     "require_ai_block": true,
     "forbid_ai_block": false,
     "forbid_disambig_question": false
+  },
+  {
+    "id": "E14",
+    "title": "快捷模式：先复述（语音脑内倾倒对齐）",
+    "mode": "restate_first",
+    "prompt": "我刚对着语音说了一大段，大概就是那个仪表盘导出功能老有人导完发现少两列，然后群里又吵起来说是筛选条件没同步，产品还想加个一键重跑，我也说不太清到底先修啥。你先复述一下别出方案。",
+    "max_chars": 320,
+    "expected_anchors": [
+      ["目标"],
+      ["问题"],
+      ["歧义", "不确定", "二选一", "分歧", "哪"]
+    ],
+    "expected_domains": []
+  },
+  {
+    "id": "E15",
+    "title": "快捷模式：做深（四问升级浅 Prompt）",
+    "mode": "sharpen_prompt",
+    "prompt": "帮我把这条提示词「做深」：帮我优化一下这个搜索接口的性能",
+    "max_chars": 950,
+    "expected_anchors": [
+      ["专家"],
+      ["一手", "原始", "日志", "profile", "火焰图", "执行计划", "explain"],
+      ["工具", "基准", "benchmark", "压测", "k6", "explain"],
+      ["证明", "客观", "证据", "p95", "p99", "验收"]
+    ],
+    "expected_domains": ["software-architecture.md"]
+  },
+  {
+    "id": "E16",
+    "title": "快捷模式：反向说人话（解码黑话术语）",
+    "mode": "plain_decode",
+    "prompt": "反向说人话，用大白话给我讲懂这句话：该写入链路通过幂等键保证线性一致性并借乐观更新压低感知延迟以消除竞态",
+    "max_chars": 280,
+    "expected_anchors": [
+      ["重复", "连点", "一次"],
+      ["立刻", "马上", "先显示", "先改"],
+      ["查", "最新", "一致", "旧数据"]
+    ],
+    "expected_domains": []
   }
 ]
