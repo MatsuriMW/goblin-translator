@@ -1,38 +1,134 @@
 #!/usr/bin/env python3
-"""Search, append, and validate articulate reference lexicons (stdlib only)."""
+"""Search, append, upsert, delete, and validate goblin-translator lexicons (stdlib only)."""
 
 from __future__ import annotations
 
 import argparse
 import datetime as dt
 import json
+import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 DEFAULT_REFS_DIR = Path(__file__).resolve().parent.parent / "references"
-PERSONAL_LEXICON = "personal-lexicon.md"
-EXPECTED_DOMAINS = (
-    "software-architecture.md",
-    "ui-visual-design.md",
-    "video-motion-editing.md",
-    "audio-sound-mix.md",
-    "writing-narrative-logic.md",
-    "product-workflow.md",
-    "photography-lighting-prompt.md",
-    "communication-cognition-decision.md",
-    "ai-agent-engineering.md",
-)
-BANNED_BUZZWORDS = (
-    "赋能",
-    "抓手",
-    "闭环",
-    "颗粒度",
-    "生态化反",
-    "组合拳",
-    "链路拉通",
-)
-MIN_DOMAIN_ROWS = 10
+CATALOG_FILENAME = "catalog.json"
+
+
+def validate_catalog(data: object) -> list[str]:
+    """Return human-readable schema errors for a catalog.json object."""
+    if not isinstance(data, dict):
+        return ["catalog root must be a JSON object"]
+    errors: list[str] = []
+
+    for key in ("personal_file", "personal_slug"):
+        val = data.get(key)
+        if not isinstance(val, str) or not val.strip():
+            errors.append(f"'{key}' must be a non-empty string")
+
+    min_rows = data.get("min_domain_rows")
+    if isinstance(min_rows, bool) or not isinstance(min_rows, int) or min_rows <= 0:
+        errors.append("'min_domain_rows' must be a positive integer")
+
+    domains = data.get("domains")
+    if not isinstance(domains, list) or not domains:
+        errors.append("'domains' must be a non-empty list")
+    else:
+        for idx, item in enumerate(domains):
+            if not isinstance(item, dict):
+                errors.append(f"domains[{idx}] must be an object")
+                continue
+            for field in ("slug", "file", "label", "shortLabel"):
+                val = item.get(field)
+                if not isinstance(val, str) or not val.strip():
+                    errors.append(f"domains[{idx}].{field} must be a non-empty string")
+
+    verbs = data.get("steering_verbs")
+    if not isinstance(verbs, list):
+        errors.append("'steering_verbs' must be a list")
+    else:
+        for idx, item in enumerate(verbs):
+            if not isinstance(item, dict):
+                errors.append(f"steering_verbs[{idx}] must be an object")
+                continue
+            for field in ("id", "verb", "group", "action", "avoid"):
+                val = item.get(field)
+                if not isinstance(val, str) or not val.strip():
+                    errors.append(f"steering_verbs[{idx}].{field} must be a non-empty string")
+
+    for key in ("banned_buzzwords", "soft_fluff_phrases"):
+        val = data.get(key)
+        if not isinstance(val, list) or not all(isinstance(x, str) and x for x in val):
+            errors.append(f"'{key}' must be a list of non-empty strings")
+
+    quick_modes = data.get("quick_modes")
+    if not isinstance(quick_modes, list) or not quick_modes:
+        errors.append("'quick_modes' must be a non-empty list")
+    else:
+        for idx, item in enumerate(quick_modes):
+            if not isinstance(item, dict):
+                errors.append(f"quick_modes[{idx}] must be an object")
+                continue
+            for field in ("id", "label", "hint", "pill_label", "prompt"):
+                val = item.get(field)
+                if not isinstance(val, str) or not val.strip():
+                    errors.append(f"quick_modes[{idx}].{field} must be a non-empty string")
+
+    return errors
+
+
+_FALLBACK_CATALOG: dict = {
+    "personal_file": "personal-lexicon.md",
+    "personal_slug": "personal-lexicon",
+    "min_domain_rows": 10,
+    "domains": [],
+    "steering_verbs": [],
+    "quick_modes": [],
+    "banned_buzzwords": [],
+    "soft_fluff_phrases": [],
+}
+
+
+def load_catalog(refs_dir: Path | None = None, *, strict: bool = False) -> dict:
+    """Load and validate catalog.json from refs_dir, falling back to the canonical copy."""
+    if refs_dir is not None:
+        candidate = refs_dir / CATALOG_FILENAME
+        if candidate.is_file():
+            data = json.loads(candidate.read_text(encoding="utf-8"))
+            schema_errors = validate_catalog(data)
+            if schema_errors:
+                raise ValueError(f"invalid {CATALOG_FILENAME}: " + "; ".join(schema_errors))
+            return data
+        if strict:
+            raise FileNotFoundError(f"MISSING {CATALOG_FILENAME} in {refs_dir}")
+    canonical = DEFAULT_REFS_DIR / CATALOG_FILENAME
+    data = json.loads(canonical.read_text(encoding="utf-8"))
+    schema_errors = validate_catalog(data)
+    if schema_errors:
+        raise ValueError(f"invalid {CATALOG_FILENAME}: " + "; ".join(schema_errors))
+    return data
+
+
+def _load_default_catalog_safe() -> dict:
+    try:
+        return load_catalog(DEFAULT_REFS_DIR, strict=True)
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, ValueError):
+        return _FALLBACK_CATALOG
+
+
+_DEFAULT_CATALOG = _load_default_catalog_safe()
+PERSONAL_LEXICON: str = _DEFAULT_CATALOG["personal_file"]
+PERSONAL_SLUG: str = _DEFAULT_CATALOG["personal_slug"]
+DOMAINS: tuple[dict, ...] = tuple(_DEFAULT_CATALOG["domains"])
+EXPECTED_DOMAINS: tuple[str, ...] = tuple(d["file"] for d in DOMAINS)
+VALID_DOMAIN_SLUGS: tuple[str, ...] = tuple(d["slug"] for d in DOMAINS)
+STEERING_VERBS: tuple[dict, ...] = tuple(_DEFAULT_CATALOG["steering_verbs"])
+QUICK_MODES: tuple[dict, ...] = tuple(_DEFAULT_CATALOG.get("quick_modes", ()))
+BANNED_BUZZWORDS: tuple[str, ...] = tuple(_DEFAULT_CATALOG["banned_buzzwords"])
+SOFT_FLUFF_PHRASES: tuple[str, ...] = tuple(_DEFAULT_CATALOG["soft_fluff_phrases"])
+MIN_DOMAIN_ROWS: int = int(_DEFAULT_CATALOG["min_domain_rows"])
+
 SEP_ROW_RE = re.compile(r"^\|[\s:\-|]+\|$")
 UNESCAPED_PIPE_RE = re.compile(r"(?<!\\)\|")
 PUNCT_RE = re.compile(r"[\s/、，。！？,.\-—~·()（）:：]+")
@@ -96,6 +192,20 @@ STOP_BIGRAMS = {
 }
 
 
+def atomic_write_text(path: Path, content: str) -> None:
+    """Write UTF-8 LF text atomically via a temp file in the same directory."""
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(content)
+        os.replace(tmp_path, path)
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
+
+
 def split_md_row(line: str) -> list[str] | None:
     stripped = line.strip()
     if not (stripped.startswith("|") and stripped.endswith("|")):
@@ -107,6 +217,31 @@ def split_md_row(line: str) -> list[str] | None:
 def is_separator_row(line: str) -> bool:
     stripped = line.strip()
     return bool(SEP_ROW_RE.match(stripped)) and "-" in stripped
+
+
+def insert_table_row(content: str, new_row: str) -> str:
+    """Insert new_row right after the last Markdown table row, preserving any footer text."""
+    lines = content.splitlines()
+    last_table_idx = -1
+    for idx, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith("|") and (is_separator_row(stripped) or split_md_row(stripped) is not None):
+            last_table_idx = idx
+    if last_table_idx >= 0:
+        lines.insert(last_table_idx + 1, new_row)
+        return "\n".join(lines) + "\n"
+    prefix = "" if (not content or content.endswith("\n")) else "\n"
+    return content + prefix + new_row + "\n"
+
+
+def is_valid_iso_date(date_str: str) -> bool:
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date_str):
+        return False
+    try:
+        dt.date.fromisoformat(date_str)
+    except ValueError:
+        return False
+    return True
 
 
 def iter_table_data_rows(path: Path) -> list[tuple[int, str, list[str]]]:
@@ -130,8 +265,8 @@ def iter_table_data_rows(path: Path) -> list[tuple[int, str, list[str]]]:
     return rows
 
 
-def find_banned_buzzword(text: str) -> str | None:
-    for word in BANNED_BUZZWORDS:
+def find_banned_buzzword(text: str, buzzwords: tuple[str, ...] = BANNED_BUZZWORDS) -> str | None:
+    for word in buzzwords:
         if word in text:
             return word
     return None
@@ -148,6 +283,22 @@ def unescape_cell(value: str) -> str:
 
 def compact_text(text: str) -> str:
     return PUNCT_RE.sub("", text).lower()
+
+
+def split_human_and_ai(cell_text: str) -> tuple[str, str]:
+    text = (cell_text or "").strip()
+    ai_idx = text.find("给 AI：")
+    human_idx = text.find("给人：")
+    if human_idx == 0 and ai_idx > human_idx:
+        return (
+            text[3:ai_idx].strip().rstrip("。；;"),
+            text[ai_idx + 5 :].strip(),
+        )
+    if ai_idx >= 0 and human_idx < 0:
+        return ("", text[ai_idx + 5 :].strip())
+    if human_idx >= 0 and ai_idx < 0:
+        return (text[human_idx + 3 :].strip(), "")
+    return (text, text)
 
 
 def strip_colloquial(token: str) -> str:
@@ -257,13 +408,57 @@ def score_row(
     return None
 
 
+def match_steering_verbs(query: str, verbs: list[dict] | tuple[dict, ...]) -> list[dict]:
+    """Match steering verbs by exact/substring Chinese verb or word-boundary English id."""
+    q_lower = query.strip().lower()
+    q_comp = compact_text(query)
+    if not q_comp:
+        return []
+    matched: list[dict] = []
+    for item in verbs:
+        verb_comp = compact_text(item["verb"])
+        vid = item["id"].lower()
+        verb_hit = bool(verb_comp) and verb_comp in q_comp
+        id_hit = bool(re.search(rf"(?<![a-z0-9]){re.escape(vid)}(?![a-z0-9])", q_lower))
+        if verb_hit or id_hit:
+            matched.append(item)
+    return matched
+
+
+def compute_ambiguity_hint(matches: list[dict]) -> tuple[str, list[str]]:
+    """Compute deterministic ambiguity signal from top-5 hits."""
+    if not matches:
+        return ("none", [])
+    domain_scores: dict[str, int] = {}
+    for item in matches[:5]:
+        dslug = item["domain_slug"]
+        if dslug not in domain_scores or item["score"] > domain_scores[dslug]:
+            domain_scores[dslug] = item["score"]
+    distinct_domains = list(domain_scores.keys())
+    if len(distinct_domains) >= 2:
+        top_two = sorted(domain_scores.values(), reverse=True)[:2]
+        return ("high" if (top_two[0] - top_two[1]) <= 25 else "medium", distinct_domains)
+    return ("low", distinct_domains)
+
+
 def cmd_search(
     refs_dir: Path,
     query: str,
     domain: str | None,
     limit: int = 8,
     as_json: bool = False,
+    as_envelope: bool = False,
 ) -> int:
+    try:
+        catalog = load_catalog(refs_dir)
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    personal_file = catalog["personal_file"]
+    personal_slug = catalog["personal_slug"]
+    domain_by_file = {d["file"]: d for d in catalog["domains"]}
+    valid_slugs = {d["slug"] for d in catalog["domains"]}
+
     raw_tokens = [tok.lower() for tok in query.split() if tok.strip()]
     if not raw_tokens:
         print("Error: query must not be empty.", file=sys.stderr)
@@ -272,7 +467,7 @@ def cmd_search(
 
     if domain:
         slug = domain[:-3] if domain.endswith(".md") else domain
-        targets = [refs_dir / f"{slug}.md", refs_dir / PERSONAL_LEXICON]
+        targets = [refs_dir / f"{slug}.md", refs_dir / personal_file]
         seen: set[Path] = set()
         files = []
         for path in targets:
@@ -289,37 +484,80 @@ def cmd_search(
 
     matches: list[dict] = []
     for path in files:
-        is_personal = path.name == PERSONAL_LEXICON
+        is_personal = path.name == personal_file
         for line_no, raw, cells in iter_table_data_rows(path):
             res = score_row(raw_tokens, stems, raw, cells, is_personal=is_personal)
             if res is None:
                 continue
             tier, score = res
+            if is_personal and len(cells) >= 4:
+                date_str = unescape_cell(cells[0])
+                p_domain = unescape_cell(cells[1])
+                goblin = unescape_cell(cells[2])
+                terms = unescape_cell(cells[3])
+                note = unescape_cell(cells[4]) if len(cells) >= 5 else ""
+                domain_slug = p_domain if p_domain in valid_slugs else personal_slug
+                anchor = f"已沉淀的个人表达（{date_str}）" if note in ("", "-") else note
+                human_phrase = f"{goblin} → {terms}"
+                extra_note = f"（{note}）" if note and note != "-" else ""
+                ai_phrase = f"按用户已确认表达理解：「{goblin}」指 {terms}{extra_note}。"
+            else:
+                domain_meta = domain_by_file.get(path.name)
+                domain_slug = domain_meta["slug"] if domain_meta else path.stem
+                goblin = unescape_cell(cells[0]) if cells else ""
+                terms = unescape_cell(cells[1]) if len(cells) > 1 else ""
+                anchor = unescape_cell(cells[2]) if len(cells) > 2 else ""
+                human_phrase, ai_phrase = split_human_and_ai(
+                    unescape_cell(cells[3]) if len(cells) > 3 else ""
+                )
             matches.append(
                 {
                     "tier": tier,
                     "score": score,
                     "file": path.name,
                     "line": line_no,
+                    "domain_slug": domain_slug,
+                    "goblin": goblin,
+                    "terms": terms,
+                    "anchor": anchor,
+                    "human_phrase": human_phrase,
+                    "ai_phrase": ai_phrase,
+                    "is_personal": is_personal,
                     "row": raw,
                 }
             )
 
     matches.sort(key=lambda m: (-m["score"], m["file"], m["line"]))
+    ambiguity_hint, distinct_domains = compute_ambiguity_hint(matches)
     if limit and limit > 0:
         matches = matches[:limit]
+
+    matched_verbs = match_steering_verbs(query, catalog["steering_verbs"])
+
+    if as_envelope:
+        envelope = {
+            "query": query,
+            "ambiguity_hint": ambiguity_hint,
+            "distinct_domains": distinct_domains,
+            "matched_verbs": matched_verbs,
+            "hits": matches,
+        }
+        print(json.dumps(envelope, ensure_ascii=False, indent=2))
+        return 0
 
     if as_json:
         print(json.dumps(matches, ensure_ascii=False, indent=2))
         return 0
 
-    if not matches:
+    if not matches and not matched_verbs:
         print("No matches found.")
         return 0
 
     for item in matches:
         print(f"[{item['tier']}][{item['file']}:L{item['line']}] {item['row']}")
-    print(f"Total: {len(matches)} match(es).")
+    for verb in matched_verbs:
+        print(f"[verb][{CATALOG_FILENAME}] {verb['verb']}: {verb['action']} | Avoid: {verb['avoid']}")
+    print(f"Total: {len(matches)} match(es) | domains={len(distinct_domains)} | ambiguity={ambiguity_hint}.")
     return 0
 
 
@@ -330,55 +568,177 @@ def cmd_append(
     domain: str,
     note: str,
     date_str: str | None,
+    upsert: bool = False,
 ) -> int:
+    try:
+        catalog = load_catalog(refs_dir)
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    personal_file = catalog["personal_file"]
+    valid_slugs = {d["slug"] for d in catalog["domains"]} | {"general"}
+    buzzwords = tuple(catalog["banned_buzzwords"])
+
     clean_goblin = sanitize_cell(goblin)
     clean_term = sanitize_cell(term)
     clean_domain = sanitize_cell(domain)
-    clean_note = sanitize_cell(note)
+    clean_note = sanitize_cell(note) or "-"
 
     if not clean_goblin or not clean_term:
         print("Error: --goblin and --term must not be empty.", file=sys.stderr)
         return 1
 
-    banned = find_banned_buzzword(clean_term)
-    if banned:
+    if clean_domain not in valid_slugs:
+        allowed = ", ".join(sorted(valid_slugs))
         print(
-            f"Error: --term contains banned buzzword '{banned}'. Replace with a precise concept.",
+            f"Error: invalid --domain '{clean_domain}'. Allowed: {allowed}.",
             file=sys.stderr,
         )
         return 1
 
+    for field_name, field_val in (("--term", clean_term), ("--note", clean_note)):
+        banned = find_banned_buzzword(field_val, buzzwords)
+        if banned:
+            print(
+                f"Error: {field_name} contains banned buzzword '{banned}'. Replace with a precise concept.",
+                file=sys.stderr,
+            )
+            return 1
+
+    if date_str is not None and not is_valid_iso_date(date_str):
+        print(f"Error: invalid --date '{date_str}'. Expected YYYY-MM-DD.", file=sys.stderr)
+        return 1
     entry_date = date_str or dt.date.today().isoformat()
-    personal_path = refs_dir / PERSONAL_LEXICON
+    personal_path = refs_dir / personal_file
     if not personal_path.is_file():
         print(f"Error: missing {personal_path}", file=sys.stderr)
         return 1
 
-    target_key = (clean_goblin.lower(), clean_term.lower())
-    for _line_no, _raw, cells in iter_table_data_rows(personal_path):
-        if len(cells) >= 4:
-            existing_key = (cells[2].strip().lower(), cells[3].strip().lower())
-            if existing_key == target_key:
-                print(
-                    f"Error: duplicate entry already exists for ({goblin!r}, {term!r}).",
-                    file=sys.stderr,
-                )
-                return 1
+    new_row = f"| {entry_date} | {clean_domain} | {clean_goblin} | {clean_term} | {clean_note} |"
+    target_goblin_key = clean_goblin.lower()
+    target_pair_key = (target_goblin_key, clean_term.lower())
 
-    row = f"| {entry_date} | {clean_domain} | {clean_goblin} | {clean_term} | {clean_note} |\n"
+    existing_rows = iter_table_data_rows(personal_path)
+    if upsert:
+        lines = personal_path.read_text(encoding="utf-8").splitlines()
+        updated_line: int | None = None
+        for line_no, _raw, cells in existing_rows:
+            if len(cells) >= 4 and cells[2].strip().lower() == target_goblin_key:
+                lines[line_no - 1] = new_row
+                updated_line = line_no
+                break
+        if updated_line is not None:
+            atomic_write_text(personal_path, "\n".join(lines) + "\n")
+            print(
+                f"Updated {personal_file}:L{updated_line}: "
+                f"{unescape_cell(clean_goblin)} -> {unescape_cell(clean_term)}"
+            )
+            return 0
+    else:
+        for _line_no, _raw, cells in existing_rows:
+            if len(cells) >= 4:
+                existing_key = (cells[2].strip().lower(), cells[3].strip().lower())
+                if existing_key == target_pair_key:
+                    print(
+                        f"Error: duplicate entry already exists for ({goblin!r}, {term!r}).",
+                        file=sys.stderr,
+                    )
+                    return 1
+
     existing_text = personal_path.read_text(encoding="utf-8")
-    prefix = "" if existing_text.endswith("\n") else "\n"
-    with personal_path.open("a", encoding="utf-8", newline="\n") as fh:
-        fh.write(prefix + row)
+    atomic_write_text(personal_path, insert_table_row(existing_text, new_row))
 
-    print(f"Appended to {PERSONAL_LEXICON}: {unescape_cell(clean_goblin)} -> {unescape_cell(clean_term)}")
+    print(f"Appended to {personal_file}: {unescape_cell(clean_goblin)} -> {unescape_cell(clean_term)}")
     return 0
 
 
-def cmd_check(refs_dir: Path) -> int:
-    errors: list[str] = []
+def cmd_delete(
+    refs_dir: Path,
+    line_no: int | None = None,
+    goblin: str | None = None,
+    term: str | None = None,
+) -> int:
+    try:
+        catalog = load_catalog(refs_dir)
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    personal_file = catalog["personal_file"]
+    personal_path = refs_dir / personal_file
+    if not personal_path.is_file():
+        print(f"Error: missing {personal_path}", file=sys.stderr)
+        return 1
 
-    for filename in EXPECTED_DOMAINS:
+    if line_no is None and not (goblin and goblin.strip()):
+        print("Error: specify --line or --goblin.", file=sys.stderr)
+        return 2
+
+    rows = iter_table_data_rows(personal_path)
+    target_line: int | None = None
+    removed_label = ""
+
+    if line_no is not None:
+        g_key = sanitize_cell(goblin).lower() if goblin else None
+        t_key = sanitize_cell(term).lower() if term else None
+        for r_line, _raw, cells in rows:
+            if r_line == line_no:
+                if g_key is not None:
+                    row_g = cells[2].strip().lower() if len(cells) >= 3 else ""
+                    if row_g != g_key:
+                        print("Error: entry at specified --line does not match --goblin (stale line).", file=sys.stderr)
+                        return 1
+                if t_key is not None:
+                    row_t = cells[3].strip().lower() if len(cells) >= 4 else ""
+                    if row_t != t_key:
+                        print("Error: entry at specified --line does not match --term (stale line).", file=sys.stderr)
+                        return 1
+                target_line = r_line
+                removed_label = f"L{r_line}" + (f" ({unescape_cell(cells[2])})" if len(cells) >= 3 else "")
+                break
+    else:
+        g_key = sanitize_cell(goblin or "").lower()
+        t_key = sanitize_cell(term).lower() if term else None
+        for r_line, _raw, cells in rows:
+            if len(cells) < 4:
+                continue
+            row_g = cells[2].strip().lower()
+            row_t = cells[3].strip().lower()
+            if row_g == g_key and (t_key is None or row_t == t_key):
+                target_line = r_line
+                removed_label = f"{unescape_cell(cells[2])} -> {unescape_cell(cells[3])}"
+                break
+
+    if target_line is None:
+        print("Error: no matching entry found to delete.", file=sys.stderr)
+        return 1
+
+    lines = personal_path.read_text(encoding="utf-8").splitlines()
+    del lines[target_line - 1]
+    atomic_write_text(personal_path, "\n".join(lines) + "\n")
+    print(f"Deleted from {personal_file}: {removed_label}")
+    return 0
+
+
+def cmd_check(refs_dir: Path, sync_dir: Path | None = None) -> int:
+    errors: list[str] = []
+    catalog_path = refs_dir / CATALOG_FILENAME
+    if not catalog_path.is_file():
+        errors.append(f"MISSING {CATALOG_FILENAME}")
+        catalog = _DEFAULT_CATALOG
+    else:
+        try:
+            catalog = load_catalog(refs_dir, strict=True)
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
+            errors.append(f"{CATALOG_FILENAME}: invalid catalog ({exc})")
+            catalog = _DEFAULT_CATALOG
+
+    expected_domains = [d["file"] for d in catalog["domains"]]
+    valid_slugs = {d["slug"] for d in catalog["domains"]} | {"general"}
+    buzzwords = tuple(catalog["banned_buzzwords"])
+    min_rows = int(catalog["min_domain_rows"])
+    personal_file = catalog["personal_file"]
+
+    for filename in expected_domains:
         path = refs_dir / filename
         if not path.is_file():
             errors.append(f"MISSING {filename}")
@@ -389,9 +749,10 @@ def cmd_check(refs_dir: Path) -> int:
             errors.append(f"{filename}: invalid UTF-8 ({exc})")
             continue
 
-        if len(rows) < MIN_DOMAIN_ROWS:
-            errors.append(f"{filename}: only {len(rows)} table row(s), need >= {MIN_DOMAIN_ROWS}")
+        if len(rows) < min_rows:
+            errors.append(f"{filename}: only {len(rows)} table row(s), need >= {min_rows}")
 
+        seen_goblins: dict[str, int] = {}
         for line_no, _raw, cells in rows:
             if len(cells) != 4:
                 errors.append(f"{filename}:L{line_no}: expected 4 columns, got {len(cells)}")
@@ -399,39 +760,94 @@ def cmd_check(refs_dir: Path) -> int:
             for col_idx, cell in enumerate(cells, start=1):
                 if not cell:
                     errors.append(f"{filename}:L{line_no}: empty column {col_idx}")
+            goblin_key = compact_text(unescape_cell(cells[0]))
+            if goblin_key in seen_goblins:
+                errors.append(
+                    f"{filename}:L{line_no}: duplicate goblin key (same as L{seen_goblins[goblin_key]})"
+                )
+            else:
+                seen_goblins[goblin_key] = line_no
+            if "给人：" not in cells[3] or "给 AI：" not in cells[3]:
+                errors.append(f"{filename}:L{line_no}: column 4 must contain both '给人：' and '给 AI：'")
             for col_idx in (1, 3):  # col 2 (术语) and col 4 (落地说法)
-                banned = find_banned_buzzword(cells[col_idx])
+                banned = find_banned_buzzword(cells[col_idx], buzzwords)
                 if banned:
                     errors.append(
                         f"{filename}:L{line_no}: banned buzzword '{banned}' in column {col_idx + 1}"
                     )
         print(f"  {filename}: {len(rows)} rows")
 
-    personal_path = refs_dir / PERSONAL_LEXICON
+    personal_path = refs_dir / personal_file
     if not personal_path.is_file():
-        errors.append(f"MISSING {PERSONAL_LEXICON}")
+        errors.append(f"MISSING {personal_file}")
     else:
         try:
             text = personal_path.read_text(encoding="utf-8")
         except UnicodeDecodeError as exc:
-            errors.append(f"{PERSONAL_LEXICON}: invalid UTF-8 ({exc})")
+            errors.append(f"{personal_file}: invalid UTF-8 ({exc})")
             text = ""
-        if "| --- |" not in text and "|---|" not in text:
-            errors.append(f"{PERSONAL_LEXICON}: missing Markdown table header separator")
+        if not any(is_separator_row(line) for line in text.splitlines()):
+            errors.append(f"{personal_file}: missing Markdown table header separator")
         else:
             personal_rows = iter_table_data_rows(personal_path)
             for line_no, _raw, cells in personal_rows:
                 if len(cells) != 5:
                     errors.append(
-                        f"{PERSONAL_LEXICON}:L{line_no}: expected 5 columns, got {len(cells)}"
+                        f"{personal_file}:L{line_no}: expected 5 columns, got {len(cells)}"
                     )
                     continue
-                banned = find_banned_buzzword(cells[3])
-                if banned:
+                p_domain = unescape_cell(cells[1])
+                if p_domain not in valid_slugs:
                     errors.append(
-                        f"{PERSONAL_LEXICON}:L{line_no}: banned buzzword '{banned}' in column 4"
+                        f"{personal_file}:L{line_no}: invalid domain '{p_domain}'"
                     )
-            print(f"  {PERSONAL_LEXICON}: {len(personal_rows)} rows")
+                for col_idx in (3, 4):  # col 4 (term) and col 5 (note)
+                    banned = find_banned_buzzword(cells[col_idx], buzzwords)
+                    if banned:
+                        errors.append(
+                            f"{personal_file}:L{line_no}: banned buzzword '{banned}' in column {col_idx + 1}"
+                        )
+            print(f"  {personal_file}: {len(personal_rows)} rows")
+
+    # Cross-file SSOT check against sibling SKILL.md when present.
+    skill_md_path = refs_dir.parent / "SKILL.md"
+    if skill_md_path.is_file():
+        skill_text = skill_md_path.read_text(encoding="utf-8")
+        for filename in expected_domains:
+            if filename not in skill_text:
+                errors.append(f"SKILL.md: missing reference to domain file '{filename}'")
+        for verb_item in catalog["steering_verbs"]:
+            if verb_item["verb"] not in skill_text:
+                errors.append(f"SKILL.md: missing steering verb '{verb_item['verb']}'")
+        for qm in catalog.get("quick_modes", []):
+            if qm["label"] not in skill_text:
+                errors.append(f"SKILL.md: missing quick mode '{qm['label']}'")
+
+    # Optional byte-exact sync check against an installed skill directory.
+    if sync_dir is not None:
+        resolved_sync = sync_dir.resolve()
+        repo_root = refs_dir.parent
+        rel_files = [
+            Path("SKILL.md"),
+            Path("scripts") / "lexicon.py",
+            Path("references") / CATALOG_FILENAME,
+            *[Path("references") / name for name in expected_domains],
+        ]
+        mismatches = 0
+        for rel in rel_files:
+            src = repo_root / rel
+            dst = resolved_sync / rel
+            if not src.is_file():
+                errors.append(f"SYNC source missing: {rel}")
+                mismatches += 1
+            elif not dst.is_file():
+                errors.append(f"SYNC target missing: {dst}")
+                mismatches += 1
+            elif src.read_bytes() != dst.read_bytes():
+                errors.append(f"SYNC drift: {rel} differs from {dst}")
+                mismatches += 1
+        if mismatches == 0:
+            print(f"  sync ({resolved_sync}): OK ({len(rel_files)} files)")
 
     if errors:
         for err in errors:
@@ -452,34 +868,83 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_search = sub.add_parser("search", help="Search lexicon table rows.")
+    p_search = sub.add_parser("search", help="Search lexicon table rows and steering verbs.")
     p_search.add_argument("query", help="Keyword(s) to match.")
     p_search.add_argument("--domain", default=None, help="Optional domain file slug.")
     p_search.add_argument("--limit", type=int, default=8, help="Max results (0 for unlimited).")
-    p_search.add_argument("--json", action="store_true", help="Emit JSON array.")
+    p_search.add_argument("--json", action="store_true", help="Emit JSON array of hits.")
+    p_search.add_argument(
+        "--envelope",
+        action="store_true",
+        help="Emit JSON object with ambiguity_hint, distinct_domains, matched_verbs, and hits.",
+    )
 
-    p_append = sub.add_parser("append", help="Append a confirmed entry to personal-lexicon.md.")
+    p_append = sub.add_parser("append", help="Append or upsert a confirmed entry in personal-lexicon.md.")
     p_append.add_argument("--goblin", required=True, help="Original vague phrasing.")
     p_append.add_argument("--term", required=True, help="Precise target term.")
-    p_append.add_argument("--domain", required=True, help="Domain slug or label.")
+    p_append.add_argument("--domain", required=True, help="Domain slug or 'general'.")
     p_append.add_argument("--note", default="-", help="Distinction anchor or usage note.")
     p_append.add_argument("--date", default=None, help="Optional date (YYYY-MM-DD).")
+    p_append.add_argument(
+        "--upsert",
+        action="store_true",
+        help="Update the existing row in place if the same --goblin already exists.",
+    )
 
-    sub.add_parser("check", help="Validate all domain lexicons and personal-lexicon.md.")
+    p_delete = sub.add_parser("delete", help="Delete an entry from personal-lexicon.md.")
+    p_delete.add_argument("--line", type=int, default=None, help="1-based line number to remove.")
+    p_delete.add_argument("--goblin", default=None, help="Original vague phrasing to match.")
+    p_delete.add_argument("--term", default=None, help="Optional exact term filter when matching --goblin.")
+
+    p_check = sub.add_parser("check", help="Validate catalog.json, domain lexicons, personal-lexicon.md, and SKILL.md.")
+    p_check.add_argument(
+        "--sync-dir",
+        type=Path,
+        default=None,
+        help="Optional installed skill directory to verify byte-exact sync against.",
+    )
     return parser
 
 
+def _configure_stdio_utf8() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8")
+            except (OSError, ValueError):
+                pass
+
+
 def main(argv: list[str] | None = None) -> int:
+    _configure_stdio_utf8()
     parser = build_parser()
     args = parser.parse_args(argv)
     refs_dir = args.refs_dir.resolve()
 
     if args.command == "search":
-        return cmd_search(refs_dir, args.query, args.domain, limit=args.limit, as_json=args.json)
+        return cmd_search(
+            refs_dir,
+            args.query,
+            args.domain,
+            limit=args.limit,
+            as_json=args.json,
+            as_envelope=args.envelope,
+        )
     if args.command == "append":
-        return cmd_append(refs_dir, args.goblin, args.term, args.domain, args.note, args.date)
+        return cmd_append(
+            refs_dir,
+            args.goblin,
+            args.term,
+            args.domain,
+            args.note,
+            args.date,
+            upsert=args.upsert,
+        )
+    if args.command == "delete":
+        return cmd_delete(refs_dir, line_no=args.line, goblin=args.goblin, term=args.term)
     if args.command == "check":
-        return cmd_check(refs_dir)
+        return cmd_check(refs_dir, sync_dir=args.sync_dir)
     parser.error(f"Unknown command: {args.command}")
     return 2
 

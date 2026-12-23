@@ -4,7 +4,7 @@
     "title": "高歧义跨领域消歧（发闷/不够高级）",
     "mode": "disambiguate",
     "prompt": "这个东西感觉有点发闷，不够高级，帮我说清楚",
-    "max_chars": 450,
+    "max_chars": 350,
     "expected_anchors": ["留白", "对比度", "装饰", "低中频"],
     "expected_domains": ["ui-visual-design.md", "audio-sound-mix.md"],
     "require_ai_block": false,
@@ -16,7 +16,7 @@
     "title": "高歧义跨领域消歧（太拖/太散）",
     "mode": "disambiguate",
     "prompt": "前半段太拖、太散了，看着就想关掉，帮我 articulate 一下怎么改",
-    "max_chars": 450,
+    "max_chars": 350,
     "expected_anchors": ["节奏", "铺垫", "主线", "中心论点"],
     "expected_domains": ["video-motion-editing.md", "writing-narrative-logic.md"],
     "require_ai_block": false,
@@ -112,5 +112,104 @@
     "require_ai_block": true,
     "forbid_ai_block": false,
     "forbid_disambig_question": false
+  },
+  {
+    "id": "E10",
+    "title": "负向边界拒接（纯微信口语去 AI 味）",
+    "mode": "out_of_scope",
+    "prompt": "帮我把这条发给客户的微信改得自然口语一点，别像客服机器人：感谢您的反馈，我们将第一时间为您核实处理。",
+    "max_chars": 260,
+    "expected_handoff": "dbs-speak-human",
+    "expected_anchors": [],
+    "expected_domains": []
+  },
+  {
+    "id": "E11",
+    "title": "新型空话陷阱（底层逻辑/顶层设计/整体质感）",
+    "mode": "dual_mode",
+    "prompt": "帮我把这几个交互改动的问题和需求说得更有底层逻辑和顶层设计感，全面提升整体质感，其实就是把三步合成一步、删掉多余弹窗、报错说清怎么修",
+    "max_chars": 950,
+    "expected_anchors": [
+      ["摩擦", "步数", "默认值"],
+      ["打断", "弹窗", "模态", "modal"],
+      ["报错", "可操作", "错误提示", "恢复"]
+    ],
+    "expected_domains": ["product-workflow.md", "ui-visual-design.md"],
+    "require_ai_block": true,
+    "forbid_ai_block": false,
+    "forbid_disambig_question": false,
+    "jargon_trap": true
+  },
+  {
+    "id": "E12",
+    "title": "拆穿预设手段假设（Redis 缓存 vs 感知延迟）",
+    "mode": "dual_mode",
+    "prompt": "帮我加个 Redis 缓存吧，这网页点提交按钮老感觉卡半秒像死了一样，翻译成给开发和 AI 的精确需求",
+    "max_chars": 950,
+    "expected_anchors": [
+      ["感知延迟", "Perceived Latency"],
+      ["乐观", "Optimistic", "加载态", "Pending", "反馈"],
+      ["前提", "瓶颈", "排查", "profile", "测量"]
+    ],
+    "expected_domains": ["ui-visual-design.md", "software-architecture.md"],
+    "require_ai_block": true,
+    "forbid_ai_block": false,
+    "forbid_disambig_question": false
+  },
+  {
+    "id": "E13",
+    "title": "跨界借词（拖拽手感 -> coyote time / 缓冲）",
+    "mode": "dual_mode",
+    "prompt": "这个网页看板拖拽卡片松手时边缘老判定失败，动起来特别死板没有手感，翻成给设计和 AI 的精确说法",
+    "max_chars": 950,
+    "expected_anchors": [
+      ["缓动", "Easing", "阻尼", "Spring"],
+      ["宽容", "容差", "coyote", "吸附", "snap", "缓冲", "hit"],
+      ["反馈", "状态", "类比"]
+    ],
+    "expected_domains": ["ui-visual-design.md"],
+    "require_ai_block": true,
+    "forbid_ai_block": false,
+    "forbid_disambig_question": false
+  },
+  {
+    "id": "E14",
+    "title": "快捷模式：先复述（语音脑内倾倒对齐）",
+    "mode": "restate_first",
+    "prompt": "我刚对着语音说了一大段，大概就是那个仪表盘导出功能老有人导完发现少两列，然后群里又吵起来说是筛选条件没同步，产品还想加个一键重跑，我也说不太清到底先修啥。你先复述一下别出方案。",
+    "max_chars": 260,
+    "expected_anchors": [
+      ["目标"],
+      ["问题"],
+      ["歧义", "不确定", "二选一", "分歧", "哪"]
+    ],
+    "expected_domains": []
+  },
+  {
+    "id": "E15",
+    "title": "快捷模式：做深（四问升级浅 Prompt）",
+    "mode": "sharpen_prompt",
+    "prompt": "帮我把这条提示词「做深」：帮我优化一下这个搜索接口的性能",
+    "max_chars": 950,
+    "expected_anchors": [
+      ["专家"],
+      ["一手", "原始", "日志", "profile", "火焰图", "执行计划", "explain"],
+      ["工具", "基准", "benchmark", "压测", "k6", "explain"],
+      ["证明", "客观", "证据", "p95", "p99", "验收"]
+    ],
+    "expected_domains": ["software-architecture.md"]
+  },
+  {
+    "id": "E16",
+    "title": "快捷模式：反向说人话（解码黑话术语）",
+    "mode": "plain_decode",
+    "prompt": "反向说人话，用大白话给我讲懂这句话：该写入链路通过幂等键保证线性一致性并借乐观更新压低感知延迟以消除竞态",
+    "max_chars": 260,
+    "expected_anchors": [
+      ["重复", "连点", "一次"],
+      ["立刻", "马上", "先显示", "先改"],
+      ["查", "最新", "一致", "旧数据"]
+    ],
+    "expected_domains": []
   }
 ]

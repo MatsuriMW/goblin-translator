@@ -4,7 +4,14 @@ import {
   applyHostFonts,
   applyHostStyleVariables,
 } from "@modelcontextprotocol/ext-apps/app-with-deps";
-import { DOMAINS, PERSONAL_SLUG, STEERING_VERBS } from "../domains.mjs";
+import {
+  BANNED_BUZZWORDS,
+  DOMAINS,
+  PERSONAL_FILE,
+  PERSONAL_SLUG,
+  QUICK_MODES,
+  STEERING_VERBS,
+} from "../domains.mjs";
 
 const TIER_LABELS = {
   exact: "精准",
@@ -19,10 +26,18 @@ const state = {
   domain: "",
   mode: "ai", // ai | human | both
   domains: [
-    { slug: PERSONAL_SLUG, file: "personal-lexicon.md", label: "个人词典", shortLabel: "个人词典" },
+    { slug: PERSONAL_SLUG, file: PERSONAL_FILE, label: "个人词典", shortLabel: "个人词典" },
     ...DOMAINS,
   ],
   verbs: STEERING_VERBS,
+  quickModes: QUICK_MODES,
+  selectedQuickModeId: "",
+  bannedBuzzwords: BANNED_BUZZWORDS,
+  totalMappings: 0,
+  ambiguityHint: "none",
+  editingTarget: null,
+  savingPersonal: false,
+  editorSessionId: 0,
   hits: [],
   hitMap: new Map(),
   selectedHitIds: new Set(),
@@ -41,6 +56,7 @@ const el = {
   searchInput: document.getElementById("search-input"),
   searchClear: document.getElementById("search-clear"),
   domainStrip: document.getElementById("domain-strip"),
+  quickModesGrid: document.getElementById("quick-modes-grid"),
   verbsGrid: document.getElementById("verbs-grid"),
   resultsMeta: document.getElementById("results-meta"),
   resultsList: document.getElementById("results-list"),
@@ -61,7 +77,7 @@ const el = {
   modeBtns: Array.from(document.querySelectorAll(".seg-btn")),
 };
 
-const app = new App({ name: "哥布林语翻译器", version: "1.0.0" }, {});
+const app = new App({ name: "哥布林语翻译器", version: "1.1.0" }, {});
 let statusTimer = null;
 let debounceTimer = null;
 
@@ -91,6 +107,10 @@ function populateDomainSelect() {
     opt.textContent = d.label;
     el.pDomain.appendChild(opt);
   }
+  const generalOpt = document.createElement("option");
+  generalOpt.value = "general";
+  generalOpt.textContent = "通用 / 跨领域 (general)";
+  el.pDomain.appendChild(generalOpt);
 }
 
 function renderDomains() {
@@ -115,6 +135,27 @@ function renderDomains() {
       void runSearch();
     });
     el.domainStrip.appendChild(btn);
+  }
+}
+
+function renderQuickModes() {
+  if (!el.quickModesGrid) return;
+  el.quickModesGrid.textContent = "";
+  for (const qm of state.quickModes) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.setAttribute("role", "radio");
+    const active = state.selectedQuickModeId === qm.id;
+    btn.setAttribute("aria-checked", String(active));
+    btn.className = active ? "quick-mode-chip active" : "quick-mode-chip";
+    btn.textContent = qm.label;
+    btn.title = qm.hint;
+    btn.addEventListener("click", () => {
+      state.selectedQuickModeId = active ? "" : qm.id;
+      renderQuickModes();
+      renderDock();
+    });
+    el.quickModesGrid.appendChild(btn);
   }
 }
 
@@ -150,14 +191,16 @@ function renderResults() {
   if (state.loading) {
     el.resultsMeta.textContent = "检索中…";
   } else if (q) {
-    el.resultsMeta.textContent = `「${q}」命中 ${state.hits.length} 条映射`;
+    const ambText = state.ambiguityHint === "high" ? " · 跨领域高歧义，建议先认领方向" : "";
+    el.resultsMeta.textContent = `「${q}」命中 ${state.hits.length} 条映射${ambText}`;
   } else if (state.domain === PERSONAL_SLUG) {
     el.resultsMeta.textContent = `个人词典共 ${state.hits.length} 条`;
   } else if (state.domain) {
     const d = state.domains.find((x) => x.slug === state.domain);
     el.resultsMeta.textContent = `${d?.label || state.domain} · ${state.hits.length} 条`;
   } else {
-    el.resultsMeta.textContent = `跨领域精选（输入关键词可检索全部 118 条映射）`;
+    const countLabel = state.totalMappings > 0 ? ` ${state.totalMappings}` : "";
+    el.resultsMeta.textContent = `跨领域精选（输入关键词可检索全部${countLabel} 条映射）`;
   }
 
   if (!state.hits.length) {
@@ -222,6 +265,51 @@ function renderResults() {
         : `给 AI：${hit.aiPhrase || hit.anchor}`;
 
     body.append(head, goblin, anchor, preview);
+    if (hit.isPersonal) {
+      const actions = document.createElement("div");
+      actions.className = "axis-actions";
+
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "axis-action-btn";
+      editBtn.textContent = "编辑";
+      editBtn.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (state.savingPersonal) {
+          showStatus("正在保存中，请稍候", "error");
+          return;
+        }
+        state.editorSessionId += 1;
+        state.editingTarget = {
+          id: hit.id,
+          line: hit.line,
+          goblin: hit.goblin,
+          term: hit.terms,
+        };
+        el.pGoblin.value = hit.goblin;
+        el.pTerm.value = hit.terms;
+        el.pDomain.value = hit.domainRaw || "general";
+        el.pNote.value = hit.anchor && !hit.anchor.startsWith("已沉淀的个人表达") ? hit.anchor : "";
+        setDrawerOpen(true, { keepPrefill: true });
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "axis-action-btn danger";
+      delBtn.textContent = "删除";
+      delBtn.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        delBtn.disabled = true;
+        void deletePersonalEntry(hit).finally(() => {
+          delBtn.disabled = false;
+        });
+      });
+
+      actions.append(editBtn, delBtn);
+      body.appendChild(actions);
+    }
     card.append(check, body);
     el.resultsList.appendChild(card);
   }
@@ -234,16 +322,21 @@ function getSelectedItems() {
     if (h) hits.push(h);
   }
   const verbs = state.verbs.filter((v) => state.selectedVerbIds.has(v.id));
-  return { hits, verbs };
+  const quickMode = state.quickModes.find((q) => q.id === state.selectedQuickModeId) || null;
+  return { hits, verbs, quickMode };
 }
 
 function buildAssembledPayload() {
-  const { hits, verbs } = getSelectedItems();
-  if (!hits.length && !verbs.length) return { text: "", label: "" };
+  const { hits, verbs, quickMode } = getSelectedItems();
+  if (!hits.length && !verbs.length && !quickMode) return { text: "", label: "" };
+  if (quickMode && !hits.length && !verbs.length) {
+    return { text: quickMode.prompt, label: quickMode.pill_label };
+  }
 
   const lines = [];
   const labelParts = [];
 
+  const buzzLabel = state.bannedBuzzwords.slice(0, 4).join("/");
   if (state.mode === "human") {
     lines.push("【哥布林语翻译器 · 精准表达】");
     if (verbs.length) {
@@ -277,10 +370,11 @@ function buildAssembledPayload() {
     }
     const avoids = verbs.map((v) => v.avoid).filter(Boolean);
     if (avoids.length) {
-      lines.push(`Avoid：${avoids.join("；")}；严禁空洞职场黑话（赋能/抓手/闭环/颗粒度）。`);
+      lines.push(`Avoid：${avoids.join("；")}；严禁空洞职场黑话（${buzzLabel}）。`);
     } else {
-      lines.push("Avoid：严禁空洞职场黑话（赋能/抓手/闭环/颗粒度）及未经要求的大范围改动。");
+      lines.push(`Avoid：严禁空洞职场黑话（${buzzLabel}）及未经要求的大范围改动。`);
     }
+    lines.push("验收：修改后提供可复现的真实产物/运行证据，不以口头判断替代实测。");
   } else {
     lines.push("【哥布林语翻译器 · 已认领 AI 执行约束】");
     for (const v of verbs) {
@@ -292,21 +386,35 @@ function buildAssembledPayload() {
       labelParts.push(h.terms.split(/[；;（(]/)[0].trim());
     }
     const avoids = verbs.map((v) => v.avoid).filter(Boolean);
-    avoids.push("严禁空洞职场黑话（赋能/抓手/闭环/颗粒度）");
+    avoids.push(`严禁空洞职场黑话（${buzzLabel}）`);
     lines.push(`Avoid：${avoids.join("；")}。`);
+    lines.push("验收：修改后提供可复现的真实产物/运行证据，不以口头判断替代实测。");
   }
 
   const compactLabel = labelParts.slice(0, 3).join(" · ");
-  const pillLabel =
+  let assembledText = lines.join("\n");
+  let pillLabel =
     compactLabel.length > 26
       ? `哥布林译：${compactLabel.slice(0, 24)}…`
       : `哥布林译：${compactLabel || "已选约束"}`;
 
-  return { text: lines.join("\n"), label: pillLabel };
+  if (quickMode) {
+    assembledText = `${quickMode.prompt}\n\n${assembledText}`;
+    const combined = `${quickMode.label} + ${compactLabel}`;
+    pillLabel =
+      combined.length > 24
+        ? `哥布林译：${combined.slice(0, 22)}…`
+        : `哥布林译：${combined}`;
+  }
+
+  return { text: assembledText, label: pillLabel };
 }
 
 function renderDock() {
-  const count = state.selectedHitIds.size + state.selectedVerbIds.size;
+  const count =
+    state.selectedHitIds.size +
+    state.selectedVerbIds.size +
+    (state.selectedQuickModeId ? 1 : 0);
   el.selectionCount.textContent = `已选 ${count} 项`;
   el.clearSelection.hidden = count === 0;
   el.copyBtn.disabled = count === 0;
@@ -334,8 +442,20 @@ function applyStructuredPayload(sc) {
   if (Array.isArray(sc.verbs)) {
     state.verbs = sc.verbs;
   }
+  if (Array.isArray(sc.quickModes)) {
+    state.quickModes = sc.quickModes;
+  }
   if (Array.isArray(sc.personalEntries)) {
     state.personalCount = sc.personalEntries.length;
+  }
+  if (Array.isArray(sc.bannedBuzzwords)) {
+    state.bannedBuzzwords = sc.bannedBuzzwords;
+  }
+  if (typeof sc.totalMappings === "number") {
+    state.totalMappings = sc.totalMappings;
+  }
+  if (typeof sc.ambiguityHint === "string") {
+    state.ambiguityHint = sc.ambiguityHint;
   }
   if (typeof sc.initialQuery === "string") {
     state.query = sc.initialQuery;
@@ -348,8 +468,10 @@ function applyStructuredPayload(sc) {
   if (Array.isArray(sc.hits)) {
     ingestHits(sc.hits);
   }
-  el.metaCount.textContent = `${Math.max(0, state.domains.length - 1)} 领域 · ${state.verbs.length} 短动词`;
+  const mapPart = state.totalMappings > 0 ? ` · ${state.totalMappings} 条` : "";
+  el.metaCount.textContent = `${Math.max(0, state.domains.length - 1)} 领域${mapPart} · ${state.verbs.length} 短动词`;
   renderDomains();
+  renderQuickModes();
   renderVerbs();
   renderResults();
   renderDock();
@@ -370,7 +492,10 @@ async function runSearch() {
     });
     if (seq !== state.searchSeq) return;
     state.loading = false;
-    ingestHits(res?.structuredContent?.hits || []);
+    const sc = res?.structuredContent;
+    if (typeof sc?.totalMappings === "number") state.totalMappings = sc.totalMappings;
+    state.ambiguityHint = typeof sc?.ambiguityHint === "string" ? sc.ambiguityHint : "none";
+    ingestHits(sc?.hits || []);
     renderResults();
   } catch (err) {
     if (seq !== state.searchSeq) return;
@@ -400,15 +525,48 @@ async function copyTextSafe(text) {
   return ok;
 }
 
-function setDrawerOpen(open) {
+function setDrawerOpen(open, { keepPrefill = false } = {}) {
   state.drawerOpen = open;
   el.drawer.hidden = !open;
   el.drawerMsg.hidden = true;
-  if (open && state.query.trim() && !el.pGoblin.value.trim()) {
+  if (!open) {
+    state.editorSessionId += 1;
+    state.editingTarget = null;
+    el.pGoblin.value = "";
+    el.pTerm.value = "";
+    el.pNote.value = "";
+    return;
+  }
+  if (!keepPrefill && state.query.trim() && !el.pGoblin.value.trim()) {
     el.pGoblin.value = state.query.trim();
   }
-  if (open && state.domain && state.domain !== PERSONAL_SLUG) {
+  if (!keepPrefill && state.domain && state.domain !== PERSONAL_SLUG) {
     el.pDomain.value = state.domain;
+  }
+}
+
+async function deletePersonalEntry(hit) {
+  try {
+    const res = await app.callServerTool({
+      name: "goblin_translator_delete_personal",
+      arguments: { line: hit.line, goblin: hit.goblin, term: hit.terms },
+    });
+    const sc = res?.structuredContent;
+    if (Array.isArray(sc?.personalEntries)) {
+      state.personalCount = sc.personalEntries.length;
+    }
+    if (sc?.ok) {
+      state.selectedHitIds.delete(hit.id);
+      state.hitMap.delete(hit.id);
+      showStatus("已删除个人词条");
+      renderDomains();
+      renderDock();
+      void runSearch();
+    } else {
+      showStatus(sc?.message || "删除失败", "error");
+    }
+  } catch {
+    showStatus("调用服务端删除失败", "error");
   }
 }
 
@@ -439,6 +597,8 @@ function bindEvents() {
   el.clearSelection.addEventListener("click", async () => {
     state.selectedHitIds.clear();
     state.selectedVerbIds.clear();
+    state.selectedQuickModeId = "";
+    renderQuickModes();
     renderVerbs();
     renderResults();
     renderDock();
@@ -499,37 +659,68 @@ function bindEvents() {
       return;
     }
 
+    const sessionId = state.editorSessionId;
+    const editingTarget = state.editingTarget;
+    const payload = {
+      goblin,
+      term,
+      domain,
+      note,
+      upsert: Boolean(editingTarget),
+    };
+    if (editingTarget) {
+      payload.originalLine = editingTarget.line;
+      payload.originalGoblin = editingTarget.goblin;
+      payload.originalTerm = editingTarget.term;
+    }
+
+    state.savingPersonal = true;
     el.drawerSave.disabled = true;
     el.drawerMsg.hidden = true;
     try {
       const res = await app.callServerTool({
         name: "goblin_translator_append_personal",
-        arguments: { goblin, term, domain, note },
+        arguments: payload,
       });
       const sc = res?.structuredContent;
       if (Array.isArray(sc?.personalEntries)) {
         state.personalCount = sc.personalEntries.length;
       }
       if (sc?.ok) {
-        el.pGoblin.value = "";
-        el.pTerm.value = "";
-        el.pNote.value = "";
-        el.drawerMsg.dataset.tone = "success";
-        el.drawerMsg.textContent = sc.message || "已收入个人词典";
-        el.drawerMsg.hidden = false;
-        showStatus("已收入个人词典");
+        if (editingTarget?.id && state.selectedHitIds.has(editingTarget.id)) {
+          state.selectedHitIds.delete(editingTarget.id);
+          state.hitMap.delete(editingTarget.id);
+          if (sc.entry?.id) {
+            state.hitMap.set(sc.entry.id, sc.entry);
+            state.selectedHitIds.add(sc.entry.id);
+          }
+        }
+        if (sessionId === state.editorSessionId) {
+          state.editingTarget = null;
+          el.pGoblin.value = "";
+          el.pTerm.value = "";
+          el.pNote.value = "";
+          el.drawerMsg.dataset.tone = "success";
+          el.drawerMsg.textContent = sc.message || "已收入个人词典";
+          el.drawerMsg.hidden = false;
+        }
+        showStatus(sc.updated ? "已更新个人词典" : "已收入个人词典");
         renderDomains();
+        renderDock();
         void runSearch();
-      } else {
+      } else if (sessionId === state.editorSessionId) {
         el.drawerMsg.dataset.tone = "error";
         el.drawerMsg.textContent = sc?.message || "写入失败";
         el.drawerMsg.hidden = false;
       }
     } catch {
-      el.drawerMsg.dataset.tone = "error";
-      el.drawerMsg.textContent = "调用服务端写入失败";
-      el.drawerMsg.hidden = false;
+      if (sessionId === state.editorSessionId) {
+        el.drawerMsg.dataset.tone = "error";
+        el.drawerMsg.textContent = "调用服务端写入失败";
+        el.drawerMsg.hidden = false;
+      }
     } finally {
+      state.savingPersonal = false;
       el.drawerSave.disabled = false;
     }
   });
@@ -556,6 +747,7 @@ app.onhostcontextchanged = (ctx) => applyHostContext(ctx);
 async function init() {
   populateDomainSelect();
   renderDomains();
+  renderQuickModes();
   renderVerbs();
   renderResults();
   renderDock();

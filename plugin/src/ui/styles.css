@@ -234,6 +234,41 @@ html, body {
   color: var(--personal);
 }
 
+.quick-modes-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.quick-modes-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.quick-mode-chip {
+  padding: 4px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--dur) var(--ease);
+}
+
+.quick-mode-chip:hover {
+  background: var(--accent-soft);
+}
+
+.quick-mode-chip.active {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
 .verbs-block {
   display: flex;
   flex-direction: column;
@@ -397,6 +432,30 @@ html, body {
   padding-top: 5px;
   margin-top: 2px;
   line-height: 1.45;
+}
+
+.axis-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.axis-action-btn {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.axis-action-btn:hover {
+  color: var(--accent);
+}
+
+.axis-action-btn.danger:hover {
+  color: var(--danger);
 }
 
 .empty-state {

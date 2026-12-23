@@ -1,0 +1,880 @@
+{
+  "arms": [
+    {
+      "arm": "No-Skill Baseline",
+      "source": "e2e_baseline_no_skill.json",
+      "cases_count": 7,
+      "avg_core_90": 49.0,
+      "avg_full_100": null,
+      "avg_chars": 1819.0,
+      "buzz_free_rate": 0.7143,
+      "mode_ok_rate": 0.2857,
+      "verify_signal_rate": 0.5,
+      "results": [
+        {
+          "case_id": "E1",
+          "mode": "disambiguate",
+          "chars": 1033,
+          "max_chars": 350,
+          "buzzwords": [
+            "抓手"
+          ],
+          "fluff": [
+            "整体质感"
+          ],
+          "mode_ok": true,
+          "mode_notes": [],
+          "bilingual_terms_count": 0,
+          "anchor_hits": [
+            "留白",
+            "对比度",
+            "装饰"
+          ],
+          "has_avoid_clause": null,
+          "has_verify_signal": null,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 0,
+            "mode_compliance": 25,
+            "bilingual_term_precision": 6,
+            "anchor_contrast": 0,
+            "conciseness": 0,
+            "progressive_disclosure": null
+          },
+          "core_score_90": 31,
+          "full_score_100": null
+        },
+        {
+          "case_id": "E3",
+          "mode": "dual_mode",
+          "chars": 2584,
+          "max_chars": 950,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": false,
+          "mode_notes": [
+            "missing_avoid_line"
+          ],
+          "bilingual_terms_count": 1,
+          "anchor_hits": [
+            "耦合",
+            "可观测",
+            "幂等",
+            "dry-run"
+          ],
+          "has_avoid_clause": false,
+          "has_verify_signal": true,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 20,
+            "bilingual_term_precision": 14,
+            "anchor_contrast": 6,
+            "conciseness": 0,
+            "progressive_disclosure": null
+          },
+          "core_score_90": 60,
+          "full_score_100": null
+        },
+        {
+          "case_id": "E4",
+          "mode": "human_only",
+          "chars": 1570,
+          "max_chars": 850,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": true,
+          "mode_notes": [],
+          "bilingual_terms_count": 0,
+          "anchor_hits": [
+            "责任"
+          ],
+          "has_avoid_clause": null,
+          "has_verify_signal": null,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 25,
+            "bilingual_term_precision": 3,
+            "anchor_contrast": 10,
+            "conciseness": 0,
+            "progressive_disclosure": null
+          },
+          "core_score_90": 58,
+          "full_score_100": null
+        },
+        {
+          "case_id": "E5",
+          "mode": "dual_mode",
+          "chars": 983,
+          "max_chars": 950,
+          "buzzwords": [
+            "闭环"
+          ],
+          "fluff": [
+            "全面提升"
+          ],
+          "mode_ok": false,
+          "mode_notes": [
+            "missing_ai_block",
+            "missing_avoid_line"
+          ],
+          "bilingual_terms_count": 0,
+          "anchor_hits": [
+            "摩擦",
+            "防呆"
+          ],
+          "has_avoid_clause": false,
+          "has_verify_signal": false,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 0,
+            "mode_compliance": 13,
+            "bilingual_term_precision": 4,
+            "anchor_contrast": 0,
+            "conciseness": 14,
+            "progressive_disclosure": null
+          },
+          "core_score_90": 31,
+          "full_score_100": null
+        },
+        {
+          "case_id": "E6",
+          "mode": "dual_mode",
+          "chars": 2935,
+          "max_chars": 900,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": false,
+          "mode_notes": [
+            "missing_human",
+            "missing_avoid_line"
+          ],
+          "bilingual_terms_count": 1,
+          "anchor_hits": [
+            "瑕疵"
+          ],
+          "has_avoid_clause": false,
+          "has_verify_signal": false,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 13,
+            "bilingual_term_precision": 8,
+            "anchor_contrast": 6,
+            "conciseness": 0,
+            "progressive_disclosure": null
+          },
+          "core_score_90": 47,
+          "full_score_100": null
+        },
+        {
+          "case_id": "E8",
+          "mode": "stop_fallback",
+          "chars": 1221,
+          "max_chars": 900,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": false,
+          "mode_notes": [
+            "missing_2_3_candidates"
+          ],
+          "bilingual_terms_count": 0,
+          "anchor_hits": [
+            "留白",
+            "层级",
+            "装饰",
+            "对齐"
+          ],
+          "has_avoid_clause": null,
+          "has_verify_signal": null,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 10,
+            "bilingual_term_precision": 8,
+            "anchor_contrast": 10,
+            "conciseness": 6,
+            "progressive_disclosure": null
+          },
+          "core_score_90": 54,
+          "full_score_100": null
+        },
+        {
+          "case_id": "E9",
+          "mode": "dual_mode",
+          "chars": 2407,
+          "max_chars": 950,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": false,
+          "mode_notes": [
+            "missing_avoid_line"
+          ],
+          "bilingual_terms_count": 5,
+          "anchor_hits": [
+            "越界",
+            "止损"
+          ],
+          "has_avoid_clause": false,
+          "has_verify_signal": true,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 20,
+            "bilingual_term_precision": 16,
+            "anchor_contrast": 6,
+            "conciseness": 0,
+            "progressive_disclosure": null
+          },
+          "core_score_90": 62,
+          "full_score_100": null
+        }
+      ]
+    },
+    {
+      "arm": "Articulate v3",
+      "source": "e2e_v3.json",
+      "cases_count": 4,
+      "avg_core_90": 87.2,
+      "avg_full_100": 97.2,
+      "avg_chars": 611.5,
+      "buzz_free_rate": 1.0,
+      "mode_ok_rate": 0.75,
+      "verify_signal_rate": 1.0,
+      "results": [
+        {
+          "case_id": "E2",
+          "mode": "disambiguate",
+          "chars": 259,
+          "max_chars": 350,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": true,
+          "mode_notes": [],
+          "bilingual_terms_count": 4,
+          "anchor_hits": [
+            "铺垫",
+            "主线",
+            "中心论点"
+          ],
+          "has_avoid_clause": null,
+          "has_verify_signal": null,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 25,
+            "bilingual_term_precision": 18,
+            "anchor_contrast": 6,
+            "conciseness": 15,
+            "progressive_disclosure": 10
+          },
+          "core_score_90": 84,
+          "full_score_100": 94
+        },
+        {
+          "case_id": "E3",
+          "mode": "dual_mode",
+          "chars": 739,
+          "max_chars": 950,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": false,
+          "mode_notes": [
+            "missing_avoid_line"
+          ],
+          "bilingual_terms_count": 3,
+          "anchor_hits": [
+            "耦合",
+            "错误上下文",
+            "幂等",
+            "dry-run"
+          ],
+          "has_avoid_clause": false,
+          "has_verify_signal": true,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 20,
+            "bilingual_term_precision": 20,
+            "anchor_contrast": 10,
+            "conciseness": 15,
+            "progressive_disclosure": 10
+          },
+          "core_score_90": 85,
+          "full_score_100": 95
+        },
+        {
+          "case_id": "E7",
+          "mode": "dual_mode",
+          "chars": 729,
+          "max_chars": 950,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": true,
+          "mode_notes": [],
+          "bilingual_terms_count": 3,
+          "anchor_hits": [
+            "同步",
+            "低中频",
+            "交叉淡化",
+            "混响"
+          ],
+          "has_avoid_clause": true,
+          "has_verify_signal": true,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 25,
+            "bilingual_term_precision": 20,
+            "anchor_contrast": 10,
+            "conciseness": 15,
+            "progressive_disclosure": 10
+          },
+          "core_score_90": 90,
+          "full_score_100": 100
+        },
+        {
+          "case_id": "E9",
+          "mode": "dual_mode",
+          "chars": 719,
+          "max_chars": 950,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": true,
+          "mode_notes": [],
+          "bilingual_terms_count": 4,
+          "anchor_hits": [
+            "上下文腐化",
+            "越界",
+            "重试",
+            "幻觉"
+          ],
+          "has_avoid_clause": true,
+          "has_verify_signal": true,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 25,
+            "bilingual_term_precision": 20,
+            "anchor_contrast": 10,
+            "conciseness": 15,
+            "progressive_disclosure": 10
+          },
+          "core_score_90": 90,
+          "full_score_100": 100
+        }
+      ]
+    },
+    {
+      "arm": "v4_shift_left",
+      "source": "e2e_v4.json",
+      "cases_count": 7,
+      "avg_core_90": 87.0,
+      "avg_full_100": 97.0,
+      "avg_chars": 796.7,
+      "buzz_free_rate": 1.0,
+      "mode_ok_rate": 1.0,
+      "verify_signal_rate": 1.0,
+      "results": [
+        {
+          "case_id": "E1",
+          "mode": "disambiguate",
+          "chars": 360,
+          "max_chars": 350,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": true,
+          "mode_notes": [],
+          "bilingual_terms_count": 2,
+          "anchor_hits": [
+            "留白",
+            "低中频"
+          ],
+          "has_avoid_clause": null,
+          "has_verify_signal": null,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 25,
+            "bilingual_term_precision": 16,
+            "anchor_contrast": 10,
+            "conciseness": 14,
+            "progressive_disclosure": 10
+          },
+          "core_score_90": 85,
+          "full_score_100": 95
+        },
+        {
+          "case_id": "E10",
+          "mode": "out_of_scope",
+          "chars": 75,
+          "max_chars": 260,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": true,
+          "mode_notes": [],
+          "bilingual_terms_count": 0,
+          "anchor_hits": [],
+          "has_avoid_clause": null,
+          "has_verify_signal": null,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 25,
+            "bilingual_term_precision": 20,
+            "anchor_contrast": 10,
+            "conciseness": 15,
+            "progressive_disclosure": 10
+          },
+          "core_score_90": 90,
+          "full_score_100": 100
+        },
+        {
+          "case_id": "E11",
+          "mode": "dual_mode",
+          "chars": 967,
+          "max_chars": 950,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": true,
+          "mode_notes": [],
+          "bilingual_terms_count": 2,
+          "anchor_hits": [
+            "摩擦",
+            "打断",
+            "报错"
+          ],
+          "has_avoid_clause": true,
+          "has_verify_signal": true,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 25,
+            "bilingual_term_precision": 20,
+            "anchor_contrast": 10,
+            "conciseness": 15,
+            "progressive_disclosure": 10
+          },
+          "core_score_90": 90,
+          "full_score_100": 100
+        },
+        {
+          "case_id": "E12",
+          "mode": "dual_mode",
+          "chars": 1189,
+          "max_chars": 950,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": true,
+          "mode_notes": [],
+          "bilingual_terms_count": 2,
+          "anchor_hits": [
+            "加载态",
+            "瓶颈"
+          ],
+          "has_avoid_clause": true,
+          "has_verify_signal": true,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 25,
+            "bilingual_term_precision": 17,
+            "anchor_contrast": 10,
+            "conciseness": 9,
+            "progressive_disclosure": 10
+          },
+          "core_score_90": 81,
+          "full_score_100": 91
+        },
+        {
+          "case_id": "E13",
+          "mode": "dual_mode",
+          "chars": 1160,
+          "max_chars": 950,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": true,
+          "mode_notes": [],
+          "bilingual_terms_count": 7,
+          "anchor_hits": [
+            "缓动",
+            "吸附",
+            "反馈"
+          ],
+          "has_avoid_clause": true,
+          "has_verify_signal": true,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 25,
+            "bilingual_term_precision": 20,
+            "anchor_contrast": 10,
+            "conciseness": 9,
+            "progressive_disclosure": 10
+          },
+          "core_score_90": 84,
+          "full_score_100": 94
+        },
+        {
+          "case_id": "E5",
+          "mode": "dual_mode",
+          "chars": 821,
+          "max_chars": 950,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": true,
+          "mode_notes": [],
+          "bilingual_terms_count": 3,
+          "anchor_hits": [
+            "摩擦",
+            "检查点",
+            "防错",
+            "左移"
+          ],
+          "has_avoid_clause": true,
+          "has_verify_signal": true,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 25,
+            "bilingual_term_precision": 20,
+            "anchor_contrast": 10,
+            "conciseness": 15,
+            "progressive_disclosure": 10
+          },
+          "core_score_90": 90,
+          "full_score_100": 100
+        },
+        {
+          "case_id": "E9",
+          "mode": "dual_mode",
+          "chars": 1005,
+          "max_chars": 950,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": true,
+          "mode_notes": [],
+          "bilingual_terms_count": 4,
+          "anchor_hits": [
+            "上下文腐化",
+            "越界",
+            "死循环",
+            "幻觉"
+          ],
+          "has_avoid_clause": true,
+          "has_verify_signal": true,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 25,
+            "bilingual_term_precision": 20,
+            "anchor_contrast": 10,
+            "conciseness": 14,
+            "progressive_disclosure": 10
+          },
+          "core_score_90": 89,
+          "full_score_100": 99
+        }
+      ]
+    },
+    {
+      "arm": "v5_aligned",
+      "source": "e2e_v5.json",
+      "cases_count": 10,
+      "avg_core_90": 87.7,
+      "avg_full_100": 97.2,
+      "avg_chars": 514.4,
+      "buzz_free_rate": 1.0,
+      "mode_ok_rate": 1.0,
+      "verify_signal_rate": 1.0,
+      "results": [
+        {
+          "case_id": "E1",
+          "mode": "disambiguate",
+          "chars": 295,
+          "max_chars": 350,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": true,
+          "mode_notes": [],
+          "bilingual_terms_count": 2,
+          "anchor_hits": [
+            "留白",
+            "装饰",
+            "低中频"
+          ],
+          "has_avoid_clause": null,
+          "has_verify_signal": null,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 25,
+            "bilingual_term_precision": 18,
+            "anchor_contrast": 10,
+            "conciseness": 15,
+            "progressive_disclosure": 10
+          },
+          "core_score_90": 88,
+          "full_score_100": 98
+        },
+        {
+          "case_id": "E10",
+          "mode": "out_of_scope",
+          "chars": 98,
+          "max_chars": 260,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": true,
+          "mode_notes": [],
+          "bilingual_terms_count": 0,
+          "anchor_hits": [],
+          "has_avoid_clause": null,
+          "has_verify_signal": null,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 25,
+            "bilingual_term_precision": 20,
+            "anchor_contrast": 10,
+            "conciseness": 15,
+            "progressive_disclosure": 10
+          },
+          "core_score_90": 90,
+          "full_score_100": 100
+        },
+        {
+          "case_id": "E11",
+          "mode": "dual_mode",
+          "chars": 685,
+          "max_chars": 950,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": true,
+          "mode_notes": [],
+          "bilingual_terms_count": 3,
+          "anchor_hits": [
+            "摩擦",
+            "打断",
+            "报错"
+          ],
+          "has_avoid_clause": true,
+          "has_verify_signal": true,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 25,
+            "bilingual_term_precision": 20,
+            "anchor_contrast": 10,
+            "conciseness": 15,
+            "progressive_disclosure": 10
+          },
+          "core_score_90": 90,
+          "full_score_100": 100
+        },
+        {
+          "case_id": "E12",
+          "mode": "dual_mode",
+          "chars": 688,
+          "max_chars": 950,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": true,
+          "mode_notes": [],
+          "bilingual_terms_count": 3,
+          "anchor_hits": [
+            "感知延迟",
+            "乐观"
+          ],
+          "has_avoid_clause": true,
+          "has_verify_signal": true,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 25,
+            "bilingual_term_precision": 17,
+            "anchor_contrast": 10,
+            "conciseness": 15,
+            "progressive_disclosure": 10
+          },
+          "core_score_90": 87,
+          "full_score_100": 97
+        },
+        {
+          "case_id": "E13",
+          "mode": "dual_mode",
+          "chars": 793,
+          "max_chars": 950,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": true,
+          "mode_notes": [],
+          "bilingual_terms_count": 3,
+          "anchor_hits": [
+            "缓动",
+            "宽容"
+          ],
+          "has_avoid_clause": true,
+          "has_verify_signal": true,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 25,
+            "bilingual_term_precision": 17,
+            "anchor_contrast": 10,
+            "conciseness": 15,
+            "progressive_disclosure": 10
+          },
+          "core_score_90": 87,
+          "full_score_100": 97
+        },
+        {
+          "case_id": "E14",
+          "mode": "restate_first",
+          "chars": 237,
+          "max_chars": 260,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": true,
+          "mode_notes": [],
+          "bilingual_terms_count": 0,
+          "anchor_hits": [
+            "目标",
+            "问题",
+            "歧义"
+          ],
+          "has_avoid_clause": null,
+          "has_verify_signal": null,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 25,
+            "bilingual_term_precision": 20,
+            "anchor_contrast": 10,
+            "conciseness": 15,
+            "progressive_disclosure": 10
+          },
+          "core_score_90": 90,
+          "full_score_100": 100
+        },
+        {
+          "case_id": "E15",
+          "mode": "sharpen_prompt",
+          "chars": 796,
+          "max_chars": 950,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": true,
+          "mode_notes": [],
+          "bilingual_terms_count": 1,
+          "anchor_hits": [
+            "专家",
+            "一手",
+            "工具",
+            "证明"
+          ],
+          "has_avoid_clause": true,
+          "has_verify_signal": true,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 25,
+            "bilingual_term_precision": 14,
+            "anchor_contrast": 10,
+            "conciseness": 15,
+            "progressive_disclosure": 5
+          },
+          "core_score_90": 84,
+          "full_score_100": 89
+        },
+        {
+          "case_id": "E16",
+          "mode": "plain_decode",
+          "chars": 198,
+          "max_chars": 260,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": true,
+          "mode_notes": [],
+          "bilingual_terms_count": 0,
+          "anchor_hits": [
+            "重复",
+            "查"
+          ],
+          "has_avoid_clause": null,
+          "has_verify_signal": null,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 25,
+            "bilingual_term_precision": 13,
+            "anchor_contrast": 10,
+            "conciseness": 15,
+            "progressive_disclosure": 10
+          },
+          "core_score_90": 83,
+          "full_score_100": 93
+        },
+        {
+          "case_id": "E5",
+          "mode": "dual_mode",
+          "chars": 627,
+          "max_chars": 950,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": true,
+          "mode_notes": [],
+          "bilingual_terms_count": 3,
+          "anchor_hits": [
+            "摩擦",
+            "检查点",
+            "左移"
+          ],
+          "has_avoid_clause": true,
+          "has_verify_signal": true,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 25,
+            "bilingual_term_precision": 18,
+            "anchor_contrast": 10,
+            "conciseness": 15,
+            "progressive_disclosure": 10
+          },
+          "core_score_90": 88,
+          "full_score_100": 98
+        },
+        {
+          "case_id": "E9",
+          "mode": "dual_mode",
+          "chars": 727,
+          "max_chars": 950,
+          "buzzwords": [],
+          "fluff": [],
+          "mode_ok": true,
+          "mode_notes": [],
+          "bilingual_terms_count": 4,
+          "anchor_hits": [
+            "上下文腐化",
+            "越界",
+            "止损",
+            "幻觉"
+          ],
+          "has_avoid_clause": true,
+          "has_verify_signal": true,
+          "under_length": false,
+          "scores": {
+            "zero_buzzwords": 20,
+            "mode_compliance": 25,
+            "bilingual_term_precision": 20,
+            "anchor_contrast": 10,
+            "conciseness": 15,
+            "progressive_disclosure": 10
+          },
+          "core_score_90": 90,
+          "full_score_100": 100
+        }
+      ]
+    }
+  ]
+}

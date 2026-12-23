@@ -1,39 +1,46 @@
 #!/usr/bin/env python3
-"""Two-layer benchmark runner for articulate (retrieval + E2E scoring)."""
+"""Two-layer benchmark runner for goblin-translator (retrieval + E2E scoring)."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
 SKILL_ROOT = Path(__file__).resolve().parent.parent
-LEXICON_SCRIPT = SKILL_ROOT / "scripts" / "lexicon.py"
+SCRIPTS_DIR = SKILL_ROOT / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from lexicon import BANNED_BUZZWORDS, SOFT_FLUFF_PHRASES  # noqa: E402
+
+LEXICON_SCRIPT = SCRIPTS_DIR / "lexicon.py"
 EVALS_DIR = SKILL_ROOT / "evals"
 DEFAULT_RETRIEVAL_CASES = EVALS_DIR / "retrieval_cases.json"
 DEFAULT_E2E_CASES = EVALS_DIR / "e2e_cases.json"
 
-HIT_LINE_RE = re.compile(r"^(?:\[[^\]]+\])?\[([a-z0-9-]+\.md):L\d+\]")
 TEST_META_RE = re.compile(r"\[TEST_META\].*$", re.DOTALL)
+AI_HEADING_RE = re.compile(
+    r"(?m)^\s*(?:#{1,6}\s*)?\*{0,2}(?:\d+[.、]\s*)?(?:给\s*AI|AI\s*指令|可执行\s*Spec|Spec\s*版)"
+)
 BILINGUAL_TERM_RE = re.compile(
     r"[\u4e00-\u9fffA-Za-z0-9/\-]{2,20}\s*[（(][A-Za-z][A-Za-z0-9\s/\-&.,'+:]{2,45}[)）]"
 )
 NUMBERED_ITEM_RE = re.compile(r"(?m)^\s*(?:[-*]\s*)?\*{0,2}[1-4][.、)\s]")
 CODE_BLOCK_RE = re.compile(r"```[\s\S]*?```")
-BANNED_BUZZWORDS = (
-    "赋能",
-    "抓手",
-    "闭环",
-    "颗粒度",
-    "生态化反",
-    "组合拳",
-    "链路拉通",
+NEG_CONTEXT_RE = re.compile(r"(?:禁用|严禁|禁止|不用|去掉|不要|零出现|不含|避免|剔除|杜绝|替代|删掉|而不是|别说|少说|禁).{0,22}$")
+AVOID_LINE_RE = re.compile(
+    r"(?im)(?:^|[\s\-*·`【(])(?:avoid|显式禁用|禁用项|反模式|禁用|严禁|禁止)(?:[:：\s]|项|使用|出现|写)"
 )
-NEG_CONTEXT_RE = re.compile(r"(?:禁用|严禁|不用|去掉|不要|零出现|不含|避免|剔除|杜绝).{0,18}$")
-CONTRAST_MARKERS = ("区别", "区分", "不同于", "而不是", "锚点", "差异", "相反", "—", "vs", "VS")
+VERIFY_SIGNAL_RE = re.compile(
+    r"(?:验收|验证|实测|实跑|对比|截图|录屏|指标|阈值|退出码|回放|回归|baseline|基线|benchmark|\d+\s*ms|\d+\s*%)",
+    re.IGNORECASE,
+)
+CONTRAST_MARKERS = ("区别", "区分", "不同于", "而不是", "锚点", "差异", "相反", "—", "vs", "VS", "看到")
 
 
 def write_json(path: Path, data: object) -> None:
@@ -43,22 +50,19 @@ def write_json(path: Path, data: object) -> None:
         fh.write("\n")
 
 
-def run_lexicon_search(query: str) -> list[str]:
+def run_lexicon_search(query: str) -> dict:
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
     proc = subprocess.run(
-        [sys.executable, str(LEXICON_SCRIPT), "search", query],
+        [sys.executable, str(LEXICON_SCRIPT), "search", query, "--envelope"],
         capture_output=True,
         text=True,
         encoding="utf-8",
+        env=env,
         check=False,
     )
     if proc.returncode != 0:
         raise RuntimeError(f"lexicon.py search failed for {query!r}: {proc.stderr.strip()}")
-    domains: list[str] = []
-    for line in proc.stdout.splitlines():
-        match = HIT_LINE_RE.match(line.strip())
-        if match:
-            domains.append(match.group(1))
-    return domains
+    return json.loads(proc.stdout)
 
 
 def unique_preserve_order(items: list[str]) -> list[str]:
@@ -82,19 +86,33 @@ def cmd_retrieval(cases_path: Path, save_path: Path | None) -> int:
     cross_complete = 0
     neg_total = 0
     neg_fp = 0
+    verb_total = 0
+    verb_hit = 0
 
     for case in cases:
-        hit_domains_all = run_lexicon_search(case["query"])
+        env = run_lexicon_search(case["query"])
+        hit_domains_all = [h["file"] for h in env["hits"]]
+        hit_verbs = [v["verb"] for v in env["matched_verbs"]]
         top5_domains = unique_preserve_order(hit_domains_all[:5])
-        expected = case["expected_domains"]
+        expected = case.get("expected_domains", [])
+        expected_verbs = case.get("expected_verbs", [])
         is_neg = bool(case.get("negative"))
         is_cross = bool(case.get("cross_domain"))
 
+        missing_verbs: list[str] = []
         if is_neg:
             neg_total += 1
-            passed = len(hit_domains_all) == 0
+            passed = len(hit_domains_all) == 0 and len(hit_verbs) == 0
             if not passed:
                 neg_fp += 1
+            matched = []
+            missing = []
+        elif expected_verbs and not expected:
+            verb_total += 1
+            missing_verbs = [v for v in expected_verbs if v not in hit_verbs]
+            passed = len(missing_verbs) == 0
+            if passed:
+                verb_hit += 1
             matched = []
             missing = []
         else:
@@ -109,25 +127,38 @@ def cmd_retrieval(cases_path: Path, save_path: Path | None) -> int:
                 cross_total += 1
                 if not missing:
                     cross_complete += 1
-            passed = len(missing) == 0
+            if expected_verbs:
+                verb_total += 1
+                missing_verbs = [v for v in expected_verbs if v not in hit_verbs]
+                if not missing_verbs:
+                    verb_hit += 1
+            passed = len(missing) == 0 and len(missing_verbs) == 0
 
         status = "PASS" if passed else ("PARTIAL" if matched else "MISS")
-        print(
-            f"  [{status:7s}] {case['id']} {case['query']} -> top5={top5_domains}"
-            + (f" (missing={missing})" if missing else "")
-        )
+        detail = f"top5={top5_domains}"
+        if expected_verbs:
+            detail += f" verbs={hit_verbs}"
+        if missing:
+            detail += f" (missing={missing})"
+        if missing_verbs:
+            detail += f" (missing_verbs={missing_verbs})"
+        print(f"  [{status:7s}] {case['id']} {case['query']} -> {detail}")
         results.append(
             {
                 "id": case["id"],
                 "category": case["category"],
                 "query": case["query"],
                 "expected_domains": expected,
+                "expected_verbs": expected_verbs,
                 "cross_domain": is_cross,
                 "negative": is_neg,
                 "top5_domains": top5_domains,
+                "matched_verbs": hit_verbs,
+                "ambiguity_hint": env["ambiguity_hint"],
                 "all_hit_count": len(hit_domains_all),
                 "matched": matched,
                 "missing": missing,
+                "missing_verbs": missing_verbs,
                 "passed": passed,
             }
         )
@@ -144,6 +175,8 @@ def cmd_retrieval(cases_path: Path, save_path: Path | None) -> int:
         "cross_domain_complete_rate": (
             round(cross_complete / cross_total, 4) if cross_total else 0.0
         ),
+        "verb_cases": verb_total,
+        "verb_hit_rate": round(verb_hit / verb_total, 4) if verb_total else 0.0,
         "negative_cases": neg_total,
         "negative_fp_rate": round(neg_fp / neg_total, 4) if neg_total else 0.0,
         "passed_cases": sum(1 for r in results if r["passed"]),
@@ -155,6 +188,8 @@ def cmd_retrieval(cases_path: Path, save_path: Path | None) -> int:
     print(f"  positive_hit_rate:          {metrics['positive_hit_rate'] * 100:.1f}%")
     print(f"  domain_recall_at_5:         {metrics['domain_recall_at_5'] * 100:.1f}%")
     print(f"  cross_domain_complete_rate: {metrics['cross_domain_complete_rate'] * 100:.1f}%")
+    if verb_total:
+        print(f"  verb_hit_rate:              {metrics['verb_hit_rate'] * 100:.1f}%")
     print(f"  negative_fp_rate:           {metrics['negative_fp_rate'] * 100:.1f}%")
 
     if save_path:
@@ -170,12 +205,15 @@ def cmd_compare(v1_path: Path, v2_path: Path) -> int:
     m2 = v2["metrics"]
 
     print(f"Compare: {v1_path.name} -> {v2_path.name}")
-    for key in (
+    compare_keys = [
         "positive_hit_rate",
         "domain_recall_at_5",
         "cross_domain_complete_rate",
         "negative_fp_rate",
-    ):
+    ]
+    if "verb_hit_rate" in m1 and "verb_hit_rate" in m2:
+        compare_keys.append("verb_hit_rate")
+    for key in compare_keys:
         a = m1[key] * 100
         b = m2[key] * 100
         diff = b - a
@@ -204,12 +242,12 @@ def cmd_compare(v1_path: Path, v2_path: Path) -> int:
     return 0
 
 
-def detect_buzzwords(text: str) -> list[str]:
+def detect_terms(text: str, words: tuple[str, ...]) -> list[str]:
     found: list[str] = []
-    for word in BANNED_BUZZWORDS:
+    for word in words:
         for match in re.finditer(re.escape(word), text):
-            prefix = text[max(0, match.start() - 22) : match.start()]
-            # Allow explicit negation such as "严禁使用「赋能」" or "不写赋能".
+            prefix = text[max(0, match.start() - 24) : match.start()]
+            # Allow explicit negation such as "严禁使用「赋能」" or "不写底层逻辑".
             if NEG_CONTEXT_RE.search(prefix) or (
                 match.start() > 0
                 and text[match.start() - 1] in "「“\"'`"
@@ -219,6 +257,14 @@ def detect_buzzwords(text: str) -> list[str]:
             found.append(word)
             break
     return found
+
+
+def detect_buzzwords(text: str) -> list[str]:
+    return detect_terms(text, BANNED_BUZZWORDS)
+
+
+def detect_soft_fluff(text: str) -> list[str]:
+    return detect_terms(text, SOFT_FLUFF_PHRASES)
 
 
 def has_disambig_question(text: str) -> bool:
@@ -246,6 +292,29 @@ def has_ai_block(text: str) -> bool:
     return any(m in text for m in markers)
 
 
+def extract_ai_section(text: str) -> str:
+    """Return text starting from the first AI Spec heading when present, else code blocks."""
+    match = AI_HEADING_RE.search(text)
+    if match:
+        return text[match.start() :]
+    blocks = CODE_BLOCK_RE.findall(text)
+    return "\n".join(blocks)
+
+
+def has_avoid_clause(text: str) -> bool:
+    section = extract_ai_section(text)
+    if not section:
+        return False
+    return bool(AVOID_LINE_RE.search(section))
+
+
+def has_verify_signal(text: str) -> bool:
+    section = extract_ai_section(text)
+    if not section:
+        return False
+    return bool(VERIFY_SIGNAL_RE.search(section))
+
+
 def score_case(case: dict, entry: dict) -> dict:
     raw = entry.get("response", "")
     clean = TEST_META_RE.sub("", raw).strip()
@@ -254,9 +323,13 @@ def score_case(case: dict, entry: dict) -> dict:
     mode = case["mode"]
     max_chars = int(case["max_chars"])
 
-    # 1. zero_buzzwords (20)
+    # 1. zero_buzzwords (20): hard buzzwords => 0; soft fluff => -5 each.
     buzzwords = detect_buzzwords(clean)
-    buzz_score = 20 if not buzzwords else 0
+    fluff = detect_soft_fluff(clean)
+    if buzzwords:
+        buzz_score = 0
+    else:
+        buzz_score = max(0, 20 - 5 * len(fluff))
 
     # 2. mode_compliance (25)
     mode_notes: list[str] = []
@@ -267,6 +340,8 @@ def score_case(case: dict, entry: dict) -> dict:
     has_human = any(
         m in clean for m in ("给人", "口语", "书面", "直接发", "可以这么说", "你可以说", "方案", "版本", "「")
     )
+    avoid_clause: bool | None = None
+    verify_signal: bool | None = None
 
     if mode == "disambiguate":
         ok_opts = 2 <= numbered_count <= 6
@@ -285,13 +360,22 @@ def score_case(case: dict, entry: dict) -> dict:
         )
         ok_human = has_human
         ok_ai = ai_block
+        avoid_clause = has_avoid_clause(clean)
+        verify_signal = has_verify_signal(clean)
         if not ok_concept:
             mode_notes.append("missing_concept")
         if not ok_human:
             mode_notes.append("missing_human")
         if not ok_ai:
             mode_notes.append("missing_ai_block")
-        mode_score = (7 if ok_concept else 0) + (8 if ok_human else 0) + (10 if ok_ai else 0)
+        if not avoid_clause:
+            mode_notes.append("missing_avoid_line")
+        mode_score = (
+            (6 if ok_concept else 0)
+            + (7 if ok_human else 0)
+            + (7 if ok_ai else 0)
+            + (5 if avoid_clause else 0)
+        )
     elif mode == "human_only":
         ok_concept = any(m in clean for m in ("概念", "拆解", "到底咋回事", "本质", "虚假共识", "言行不一致", "边界"))
         ok_human = has_human
@@ -305,7 +389,6 @@ def score_case(case: dict, entry: dict) -> dict:
         mode_score = (8 if ok_concept else 0) + (10 if ok_human else 0) + (7 if ok_no_ai else 0)
     elif mode == "stop_fallback":
         ok_opts = numbered_count >= 2 or any(m in clean for m in ("方向一", "候选", "版本一", "方案 A", "方案A", "选项 1"))
-        # Forbid ending with a follow-up disambiguation question.
         tail = clean[-160:]
         stalled = any(
             p in tail for p in ("你指的是哪", "先告诉我", "认领一下", "具体是哪一种", "你更想改哪")
@@ -315,44 +398,117 @@ def score_case(case: dict, entry: dict) -> dict:
         if stalled:
             mode_notes.append("stalled_with_disambig_question")
         mode_score = (15 if ok_opts else 0) + (10 if not stalled else 0)
+    elif mode == "out_of_scope":
+        target = str(case.get("expected_handoff", "")).strip()
+        ok_handoff = bool(target) and (target in clean)
+        ok_no_hijack = (not has_code_block) and ("核心概念拆解" not in clean) and ("给 AI 的精确指令" not in clean)
+        ok_brief = chars <= max_chars
+        if not ok_handoff:
+            mode_notes.append(f"missing_handoff({target})")
+        if not ok_no_hijack:
+            mode_notes.append("hijacked_with_goblin_format")
+        if not ok_brief:
+            mode_notes.append("too_verbose")
+        mode_score = (10 if ok_handoff else 0) + (10 if ok_no_hijack else 0) + (5 if ok_brief else 0)
+    elif mode == "restate_first":
+        ok_goal = "目标" in clean
+        ok_prob = "问题" in clean
+        ok_ambig = any(m in clean for m in ("歧义", "不确定", "分歧", "哪", "确认"))
+        ok_no_dump = (not has_code_block) and ("给 AI 的精确指令" not in clean)
+        if not ok_goal:
+            mode_notes.append("missing_goal")
+        if not ok_prob:
+            mode_notes.append("missing_problem")
+        if not ok_ambig:
+            mode_notes.append("missing_ambiguity")
+        if not ok_no_dump:
+            mode_notes.append("premature_spec_dump")
+        mode_score = (
+            (7 if ok_goal else 0)
+            + (7 if ok_prob else 0)
+            + (6 if ok_ambig else 0)
+            + (5 if ok_no_dump else 0)
+        )
+    elif mode == "sharpen_prompt":
+        lower_clean = clean.lower()
+        q_expert = "专家" in clean
+        q_raw = any(m in lower_clean for m in ("一手", "原始", "日志", "profile", "火焰图", "执行计划", "explain"))
+        q_tool = any(m in lower_clean for m in ("工具", "方法", "benchmark", "压测", "explain", "trace"))
+        q_proof = any(m in clean for m in ("证明", "客观", "证据", "验收"))
+        avoid_clause = has_avoid_clause(clean)
+        verify_signal = has_verify_signal(clean)
+        ok_four = sum([q_expert, q_raw, q_tool, q_proof]) >= 3
+        if not ok_four:
+            mode_notes.append("incomplete_four_questions")
+        if not avoid_clause:
+            mode_notes.append("missing_avoid_line")
+        if not verify_signal:
+            mode_notes.append("missing_verify_signal")
+        mode_score = (
+            (12 if ok_four else 0)
+            + (7 if avoid_clause else 0)
+            + (6 if verify_signal else 0)
+        )
+    elif mode == "plain_decode":
+        ok_no_spec = (not has_code_block) and ("给 AI 的精确指令" not in clean) and ("核心概念拆解" not in clean)
+        ok_no_jargon_dump = len(BILINGUAL_TERM_RE.findall(clean)) == 0
+        ok_brief = chars <= max_chars
+        if not ok_no_spec:
+            mode_notes.append("leaked_spec_block")
+        if not ok_no_jargon_dump:
+            mode_notes.append("introduced_bilingual_jargon")
+        if not ok_brief:
+            mode_notes.append("too_verbose")
+        mode_score = (
+            (10 if ok_no_spec else 0)
+            + (10 if ok_no_jargon_dump else 0)
+            + (5 if ok_brief else 0)
+        )
     else:
         mode_score = 0
         mode_notes.append(f"unknown_mode={mode}")
 
-    # 3. bilingual_term_precision (20)
+    # 3. bilingual_term_precision (20) & 4. anchor_contrast (10)
     bilingual_hits = unique_preserve_order(
         [m.group(0).strip() for m in BILINGUAL_TERM_RE.finditer(clean)]
     )
-    if len(bilingual_hits) >= 2:
-        term_base = 12
-    elif len(bilingual_hits) == 1:
-        term_base = 6
-    else:
-        term_base = 0
-    anchors = case.get("expected_anchors", [])
-    lower_clean = clean.lower()
     anchor_hits: list[str] = []
-    for anchor in anchors:
-        if isinstance(anchor, list):
-            hit = next((syn for syn in anchor if syn.lower() in lower_clean), None)
-            if hit is not None:
-                anchor_hits.append(hit)
-        elif anchor.lower() in lower_clean:
-            anchor_hits.append(anchor)
-    anchor_pts = round(8 * (len(anchor_hits) / len(anchors))) if anchors else 8
-    term_score = term_base + anchor_pts
-    avoid_clause = (
-        any(m in clean for m in ("禁用", "禁止", "严禁", "Avoid", "avoid", "不要"))
-        if mode == "dual_mode"
-        else None
-    )
+    if mode in ("out_of_scope", "restate_first", "plain_decode"):
+        anchors = case.get("expected_anchors", [])
+        lower_clean = clean.lower()
+        for anchor in anchors:
+            if isinstance(anchor, list):
+                hit = next((syn for syn in anchor if syn.lower() in lower_clean), None)
+                if hit is not None:
+                    anchor_hits.append(hit)
+            elif anchor.lower() in lower_clean:
+                anchor_hits.append(anchor)
+        term_score = round(20 * (len(anchor_hits) / len(anchors))) if anchors else 20
+        contrast_score = 10
+    else:
+        if len(bilingual_hits) >= 2:
+            term_base = 12
+        elif len(bilingual_hits) == 1:
+            term_base = 6
+        else:
+            term_base = 0
+        anchors = case.get("expected_anchors", [])
+        lower_clean = clean.lower()
+        for anchor in anchors:
+            if isinstance(anchor, list):
+                hit = next((syn for syn in anchor if syn.lower() in lower_clean), None)
+                if hit is not None:
+                    anchor_hits.append(hit)
+            elif anchor.lower() in lower_clean:
+                anchor_hits.append(anchor)
+        anchor_pts = round(8 * (len(anchor_hits) / len(anchors))) if anchors else 8
+        term_score = term_base + anchor_pts
 
-    # 4. anchor_contrast (10)
-    contrast_hits = [m for m in CONTRAST_MARKERS if m in clean]
-    contrast_score = 10 if len(contrast_hits) >= 2 else (6 if contrast_hits else 0)
+        contrast_hits = [m for m in CONTRAST_MARKERS if m in clean]
+        contrast_score = 10 if len(contrast_hits) >= 2 else (6 if contrast_hits else 0)
 
     # 5. conciseness (15)
-    under_length = chars < 80
+    under_length = (chars < 80) if mode not in ("out_of_scope", "restate_first", "plain_decode") else (chars < 15)
     if under_length:
         concise_score = 0
     elif chars <= max_chars:
@@ -371,8 +527,10 @@ def score_case(case: dict, entry: dict) -> dict:
             if f.endswith(".md") and f not in ("SKILL.md", "personal-lexicon.md")
         ]
         total_files = len(unique_preserve_order(files_read))
-        if 1 <= len(domain_files) <= 3 and total_files <= 5:
-            pd_score: int | None = 10
+        if mode in ("out_of_scope", "restate_first", "plain_decode"):
+            pd_score: int | None = 10 if len(domain_files) == 0 else 5
+        elif 1 <= len(domain_files) <= 3 and total_files <= 5:
+            pd_score = 10
         elif total_files <= 6:
             pd_score = 5
         else:
@@ -389,11 +547,13 @@ def score_case(case: dict, entry: dict) -> dict:
         "chars": chars,
         "max_chars": max_chars,
         "buzzwords": buzzwords,
+        "fluff": fluff,
         "mode_ok": mode_score == 25,
         "mode_notes": mode_notes,
         "bilingual_terms_count": len(bilingual_hits),
         "anchor_hits": anchor_hits,
         "has_avoid_clause": avoid_clause,
+        "has_verify_signal": verify_signal,
         "under_length": under_length,
         "scores": {
             "zero_buzzwords": buzz_score,
@@ -416,7 +576,7 @@ def cmd_score_e2e(cases_path: Path, run_paths: list[Path], save_path: Path | Non
         f"{'Arm':20s} {'Case':4s} {'Core/90':>7s} {'Full':>6s} {'Chars':>6s} "
         f"{'Buzz':>5s} {'Mode':>5s} {'Terms':>5s} {'Conc':>5s}  Notes"
     )
-    print("-" * 92)
+    print("-" * 100)
 
     for run_path in run_paths:
         data = json.loads(run_path.read_text(encoding="utf-8"))
@@ -430,13 +590,22 @@ def cmd_score_e2e(cases_path: Path, run_paths: list[Path], save_path: Path | Non
             scored = score_case(case, entry)
             case_results.append(scored)
             full_str = f"{scored['full_score_100']}/100" if scored["full_score_100"] is not None else "  N/A "
-            notes = ",".join(scored["mode_notes"]) if scored["mode_notes"] else "-"
+            notes_parts = []
+            if scored["mode_notes"]:
+                notes_parts.append(",".join(scored["mode_notes"]))
             if scored.get("has_avoid_clause") is False:
-                notes = f"no_avoid {notes}".strip()
+                notes_parts.append("no_avoid")
             elif scored.get("has_avoid_clause") is True:
-                notes = f"avoid=ok {notes}".strip()
+                notes_parts.append("avoid=ok")
+            if scored.get("has_verify_signal") is True:
+                notes_parts.append("verify=ok")
+            elif scored.get("has_verify_signal") is False:
+                notes_parts.append("no_verify")
             if scored["buzzwords"]:
-                notes = f"buzz={scored['buzzwords']} {notes}".strip()
+                notes_parts.append(f"buzz={scored['buzzwords']}")
+            if scored["fluff"]:
+                notes_parts.append(f"fluff={scored['fluff']}")
+            notes = " ".join(notes_parts) or "-"
             print(
                 f"{arm:20s} {cid:4s} {scored['core_score_90']:>7d} {full_str:>6s} "
                 f"{scored['chars']:>6d} {scored['scores']['zero_buzzwords']:>5d} "
@@ -458,7 +627,7 @@ def cmd_score_e2e(cases_path: Path, run_paths: list[Path], save_path: Path | Non
             else 0.0
         )
         buzz_free_rate = (
-            round(sum(1 for r in case_results if not r["buzzwords"]) / len(case_results), 4)
+            round(sum(1 for r in case_results if not r["buzzwords"] and not r["fluff"]) / len(case_results), 4)
             if case_results
             else 0.0
         )
@@ -467,6 +636,8 @@ def cmd_score_e2e(cases_path: Path, run_paths: list[Path], save_path: Path | Non
             if case_results
             else 0.0
         )
+        verify_vals = [r["has_verify_signal"] for r in case_results if r["has_verify_signal"] is not None]
+        verify_rate = round(sum(1 for v in verify_vals if v) / len(verify_vals), 4) if verify_vals else None
         report_arms.append(
             {
                 "arm": arm,
@@ -477,17 +648,22 @@ def cmd_score_e2e(cases_path: Path, run_paths: list[Path], save_path: Path | Non
                 "avg_chars": avg_chars,
                 "buzz_free_rate": buzz_free_rate,
                 "mode_ok_rate": mode_ok_rate,
+                "verify_signal_rate": verify_rate,
                 "results": case_results,
             }
         )
 
     print("\nArm Averages:")
-    print(f"{'Arm':22s} {'N':>3s} {'AvgCore/90':>10s} {'AvgFull/100':>11s} {'AvgChars':>9s} {'BuzzFree':>9s} {'ModeOK':>8s}")
+    print(
+        f"{'Arm':22s} {'N':>3s} {'AvgCore/90':>10s} {'AvgFull/100':>11s} "
+        f"{'AvgChars':>9s} {'Clean':>7s} {'ModeOK':>8s} {'Verify':>8s}"
+    )
     for a in report_arms:
         af = f"{a['avg_full_100']:.1f}" if a["avg_full_100"] is not None else "N/A"
+        vf = f"{a['verify_signal_rate']*100:.1f}%" if a["verify_signal_rate"] is not None else "N/A"
         print(
             f"{a['arm']:22s} {a['cases_count']:>3d} {a['avg_core_90']:>10.1f} {af:>11s} "
-            f"{a['avg_chars']:>9.1f} {a['buzz_free_rate']*100:>8.1f}% {a['mode_ok_rate']*100:>7.1f}%"
+            f"{a['avg_chars']:>9.1f} {a['buzz_free_rate']*100:>6.1f}% {a['mode_ok_rate']*100:>7.1f}% {vf:>8s}"
         )
 
     if save_path:

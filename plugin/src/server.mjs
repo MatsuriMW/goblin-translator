@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { DOMAINS, PERSONAL_SLUG, STEERING_VERBS } from "./domains.mjs";
 import { createLexiconBridge, DEFAULT_SKILL_DIR } from "./lexicon-bridge.mjs";
 
 const APP_URI = "ui://goblin-translator/app.html";
@@ -35,7 +34,7 @@ function createServer({ uiHtmlPath, skillDir }) {
   const bridge = createLexiconBridge({ skillDir });
   const server = new McpServer({
     name: "goblin-translator",
-    version: "1.0.0",
+    version: "1.1.0",
   });
 
   // Read fresh from disk on every view open so UI rebuilds take effect immediately.
@@ -64,7 +63,7 @@ function createServer({ uiHtmlPath, skillDir }) {
     {
       title: APP_TITLE,
       description:
-        "打开哥布林语翻译器侧边栏：搜索跨领域逆向体感词典、勾选 12 个微调短动词，一键把精准约束挂成上下文胶囊到下一条消息、复制发人或收入个人词典。参数均可省略（空对象 {} 即可打开）。",
+        "打开哥布林语翻译器侧边栏：搜索跨领域逆向体感词典、选择 3 种快捷模式（先复述 / 做深 / 反向说人话）、勾选 12 个微调短动词，一键把精准约束挂成上下文胶囊到下一条消息、复制发人或管理个人词典。参数均可省略（空对象 {} 即可打开）。",
       inputSchema: {
         query: z.string().optional().describe("可选：初始搜索词（如：发闷、太僵、心里虚）"),
         domain: z.string().optional().describe("可选：初始领域 slug（如 ui-visual-design、personal-lexicon）"),
@@ -82,28 +81,35 @@ function createServer({ uiHtmlPath, skillDir }) {
     async (args = {}) => {
       const initialQuery = typeof args.query === "string" ? args.query.trim() : "";
       const initialDomain = typeof args.domain === "string" ? args.domain.trim() : "";
-      const hits = await bridge.searchLexicon({
+      const catalog = bridge.getCatalog();
+      const searchRes = bridge.searchLexicon({
         query: initialQuery,
         domain: initialDomain,
         limit: initialQuery ? 12 : 20,
       });
       const personalEntries = bridge.listPersonal();
       const summary = initialQuery
-        ? `已打开哥布林语翻译器，检索「${initialQuery}」命中 ${hits.length} 条映射。`
-        : `已打开哥布林语翻译器（${DOMAINS.length} 个领域、${STEERING_VERBS.length} 个短动词、${personalEntries.length} 条个人词典）。`;
+        ? `已打开哥布林语翻译器，检索「${initialQuery}」命中 ${searchRes.hits.length} 条映射。`
+        : `已打开哥布林语翻译器（${catalog.domains.length} 个领域、${searchRes.totalMappings} 条映射、${catalog.steeringVerbs.length} 个短动词、${personalEntries.length} 条个人词典）。`;
 
       return {
         content: [{ type: "text", text: summary }],
         structuredContent: {
           initialQuery,
           initialDomain,
+          skillDir: bridge.skillDir,
+          totalMappings: searchRes.totalMappings,
+          ambiguityHint: searchRes.ambiguityHint,
+          matchedVerbs: searchRes.matchedVerbs,
+          bannedBuzzwords: catalog.bannedBuzzwords,
           domains: [
-            { slug: PERSONAL_SLUG, file: "personal-lexicon.md", label: "个人词典", shortLabel: "个人词典" },
-            ...DOMAINS,
+            { slug: catalog.personalSlug, file: catalog.personalFile, label: "个人词典", shortLabel: "个人词典" },
+            ...catalog.domains,
           ],
-          verbs: STEERING_VERBS,
+          verbs: catalog.steeringVerbs,
+          quickModes: catalog.quickModes,
           personalEntries,
-          hits,
+          hits: searchRes.hits,
         },
       };
     }
@@ -113,7 +119,7 @@ function createServer({ uiHtmlPath, skillDir }) {
     "goblin_translator_search",
     {
       title: "Search Lexicon",
-      description: "App-only lexicon search across canonical goblin-translator markdown references.",
+      description: "App-only in-memory lexicon search across canonical goblin-translator markdown references.",
       inputSchema: {
         query: z.string().optional(),
         domain: z.string().optional(),
@@ -122,14 +128,20 @@ function createServer({ uiHtmlPath, skillDir }) {
       _meta: { ui: { visibility: ["app"] } },
     },
     async (args = {}) => {
-      const hits = await bridge.searchLexicon({
+      const searchRes = bridge.searchLexicon({
         query: args.query ?? "",
         domain: args.domain ?? "",
         limit: args.limit ?? 12,
       });
       return {
-        content: [{ type: "text", text: `命中 ${hits.length} 条` }],
-        structuredContent: { hits },
+        content: [{ type: "text", text: `命中 ${searchRes.hits.length} 条` }],
+        structuredContent: {
+          hits: searchRes.hits,
+          totalMappings: searchRes.totalMappings,
+          ambiguityHint: searchRes.ambiguityHint,
+          distinctDomains: searchRes.distinctDomains,
+          matchedVerbs: searchRes.matchedVerbs,
+        },
       };
     }
   );
@@ -138,17 +150,42 @@ function createServer({ uiHtmlPath, skillDir }) {
     "goblin_translator_append_personal",
     {
       title: "Append Personal Entry",
-      description: "App-only tool to append a confirmed mapping into references/personal-lexicon.md via lexicon.py.",
+      description: "App-only tool to append or upsert a confirmed mapping into references/personal-lexicon.md.",
       inputSchema: {
         goblin: z.string(),
         term: z.string(),
         domain: z.string(),
         note: z.string().optional(),
+        upsert: z.boolean().optional(),
+        originalLine: z.number().int().optional(),
+        originalGoblin: z.string().optional(),
+        originalTerm: z.string().optional(),
       },
       _meta: { ui: { visibility: ["app"] } },
     },
     async (args) => {
-      const result = await bridge.appendPersonal(args);
+      const result = bridge.appendPersonal(args);
+      return {
+        content: [{ type: "text", text: result.message }],
+        structuredContent: result,
+      };
+    }
+  );
+
+  server.registerTool(
+    "goblin_translator_delete_personal",
+    {
+      title: "Delete Personal Entry",
+      description: "App-only tool to delete a mapping from references/personal-lexicon.md.",
+      inputSchema: {
+        line: z.number().int().optional(),
+        goblin: z.string().optional(),
+        term: z.string().optional(),
+      },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    async (args) => {
+      const result = bridge.deletePersonal(args);
       return {
         content: [{ type: "text", text: result.message }],
         structuredContent: result,

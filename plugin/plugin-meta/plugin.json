@@ -1,7 +1,7 @@
 {
   "name": "goblin-translator",
   "displayName": "哥布林语翻译器",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "哥布林语翻译器：把模糊体感与口语吐槽拆解为跨领域精准术语、微调短动词与 AI 可执行约束，支持一键挂上下文胶囊到下一条消息、复制发人及沉淀个人词典。",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

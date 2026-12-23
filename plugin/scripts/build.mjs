@@ -48,21 +48,26 @@ const finalHtml = template
 const outHtmlPath = path.join(distDir, "ui/app.html");
 fs.writeFileSync(outHtmlPath, finalHtml, "utf8");
 
-// 3. Install bundle into ~/.gemini/config/plugins/goblin-translator/
-fs.mkdirSync(path.join(pluginInstallDir, "bin"), { recursive: true });
-fs.mkdirSync(path.join(pluginInstallDir, "ui"), { recursive: true });
-fs.mkdirSync(path.join(pluginInstallDir, "assets"), { recursive: true });
+const serverSize = (fs.statSync(path.join(distDir, "bin/server.mjs")).size / 1024).toFixed(1);
+const htmlSize = (fs.statSync(outHtmlPath).size / 1024).toFixed(1);
+const shouldInstall = process.argv.includes("--install");
 
-fs.copyFileSync(path.join(rootDir, "plugin-meta/plugin.json"), path.join(pluginInstallDir, "plugin.json"));
-fs.copyFileSync(path.join(rootDir, "plugin-meta/mcp_config.json"), path.join(pluginInstallDir, "mcp_config.json"));
-fs.copyFileSync(path.join(rootDir, "plugin-meta/README.md"), path.join(pluginInstallDir, "README.md"));
-fs.copyFileSync(path.join(rootDir, "assets/logo.svg"), path.join(pluginInstallDir, "assets/logo.svg"));
-fs.copyFileSync(path.join(distDir, "bin/server.mjs"), path.join(pluginInstallDir, "bin/server.mjs"));
-fs.chmodSync(path.join(pluginInstallDir, "bin/server.mjs"), 0o755);
-fs.copyFileSync(outHtmlPath, path.join(pluginInstallDir, "ui/app.html"));
+if (shouldInstall) {
+  // 3. Install bundle into ~/.gemini/config/plugins/goblin-translator/
+  fs.mkdirSync(path.join(pluginInstallDir, "bin"), { recursive: true });
+  fs.mkdirSync(path.join(pluginInstallDir, "ui"), { recursive: true });
+  fs.mkdirSync(path.join(pluginInstallDir, "assets"), { recursive: true });
 
-const serverSize = (fs.statSync(path.join(pluginInstallDir, "bin/server.mjs")).size / 1024).toFixed(1);
-const htmlSize = (fs.statSync(path.join(pluginInstallDir, "ui/app.html")).size / 1024).toFixed(1);
-console.log(`Built & installed goblin-translator -> ${pluginInstallDir}`);
+  fs.copyFileSync(path.join(rootDir, "plugin-meta/plugin.json"), path.join(pluginInstallDir, "plugin.json"));
+  fs.copyFileSync(path.join(rootDir, "plugin-meta/mcp_config.json"), path.join(pluginInstallDir, "mcp_config.json"));
+  fs.copyFileSync(path.join(rootDir, "plugin-meta/README.md"), path.join(pluginInstallDir, "README.md"));
+  fs.copyFileSync(path.join(rootDir, "assets/logo.svg"), path.join(pluginInstallDir, "assets/logo.svg"));
+  fs.copyFileSync(path.join(distDir, "bin/server.mjs"), path.join(pluginInstallDir, "bin/server.mjs"));
+  fs.chmodSync(path.join(pluginInstallDir, "bin/server.mjs"), 0o755);
+  fs.copyFileSync(outHtmlPath, path.join(pluginInstallDir, "ui/app.html"));
+  console.log(`Built & installed goblin-translator -> ${pluginInstallDir}`);
+} else {
+  console.log(`Built goblin-translator -> ${distDir}`);
+}
 console.log(`  bin/server.mjs: ${serverSize} KB`);
 console.log(`  ui/app.html:    ${htmlSize} KB`);
