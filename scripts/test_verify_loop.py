@@ -174,6 +174,12 @@ class VerifyLoopTests(unittest.TestCase):
             self.assertEqual(wt_info["diffBase"], "HEAD+worktree")
             self.assertEqual(wt_info["changedFiles"], ["README.md"])
 
+    def test_ci_workflow_delegates_to_verify_loop_full(self) -> None:
+        root = Path(__file__).resolve().parent.parent
+        ci_text = (root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("fetch-depth: 0", ci_text)
+        self.assertIn("python3 scripts/verify-loop.py --mode full", ci_text)
+
 
 if __name__ == "__main__":
     unittest.main()
